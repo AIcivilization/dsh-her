@@ -20,7 +20,10 @@ const [command, ...args] = process.argv.slice(2)
 if (command === 'init') {
   const port = args[args.indexOf('--port') + 1]
   mkdirSync(home, { recursive: true })
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ url: 'http://127.0.0.1:' + port, owner: 'owner-key', release: process.env.AGENT_AUTOLOOP_RELEASE }))
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ url: 'http://127.0.0.1:' + port, owner: 'owner-key', release: process.env.AGENT_AUTOLOOP_RELEASE, channels: { desktop: { key: 'd' } } }))
+  writeFileSync(join(home, 'rules.json'), JSON.stringify({ channels: { desktop: { name: '桌面通知' } }, rules: [] }))
+} else if (command === 'key') {
+  console.log('her-channel-key-0123456789abcdef')
 } else if (command === 'up') {
   const { url } = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'))
   writeFileSync(join(home, 'up.pid'), String(process.pid))
@@ -52,6 +55,13 @@ test("ours, when there is no other: set up in her own folder on a port of its ow
     assert.match(config.url, /^http:\/\/127\.0\.0\.1:\d+$/, 'this computer only')
     assert.equal(config.release, 'v9.9.9', 'it knows which release it is')
     assert.deepEqual(await loop.ownerAccess(), { url: config.url, key: 'owner-key' })
+    // She is its channel, in place of the system notifications init set up.
+    const rules = JSON.parse(readFileSync(join(home, 'autoloop', 'rules.json'), 'utf8')) as { channels: Record<string, { answerers?: string[] }>; defaultChannels: string[] }
+    assert.deepEqual(Object.keys(rules.channels), ['her'])
+    assert.deepEqual(rules.channels.her!.answerers, ['owner'])
+    assert.deepEqual(rules.defaultChannels, ['her'])
+    assert.equal((JSON.parse(readFileSync(join(home, 'autoloop', 'config.json'), 'utf8')) as { channels?: unknown }).channels, undefined)
+    assert.deepEqual(loop.channelAccess(), { url: config.url, key: 'her-channel-key-0123456789abcdef' })
     await loop.stop()
     assert.equal((loop.state() as { running: boolean }).running, false)
   } finally {

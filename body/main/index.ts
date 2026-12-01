@@ -660,9 +660,18 @@ function petMenu(): Electron.MenuItemConstructorOptions[] {
   ]
   if (view.empty) return [{ label: '还没有人物', enabled: false }, { label: '装一个设计包…', click: () => openSettings() }, ...last]
   if (off) return [{ label: `${view.character!.name}（关着）`, enabled: false }, { label: '叫她出来', click: () => setOff(false, true) }, ...last]
+  // The loop's questions waiting for you: click the answer.
+  const asks: Electron.MenuItemConstructorOptions[] = view.cards.map(card => ({
+    label: `等你决定：${[...card.title].slice(0, 24).join('')}`,
+    submenu: card.options.map((option, index) => ({
+      label: `${index + 1}. ${option}${index === card.recommend ? '（推荐）' : ''}`,
+      click: () => { void pet!.answerCard(card.id, index).catch(error => console.log(JSON.stringify({ event: 'answer', error: (error as Error).message }))).finally(() => refreshTray()) },
+    })),
+  }))
   return [
     { label: view.character!.name, enabled: false },
-    ...(view.chat.choice.kind === 'none' ? [] : [{ label: `和她说话（${process.platform === 'darwin' ? '⌃⌥↩' : 'Ctrl+Alt+Enter'}）`, click: () => openBar() }]),
+    ...asks,
+    ...(view.chat.choice.kind === 'none' && view.cards.length === 0 ? [] : [{ label: `和她说话（${process.platform === 'darwin' ? '⌃⌥↩' : 'Ctrl+Alt+Enter'}）`, click: () => openBar() }]),
     { label: '关掉她', click: () => setOff(true, true) },
     ...(look === undefined ? [] : [sceneMenu(look)]),
     { type: 'separator' },
@@ -747,7 +756,7 @@ function refreshTray(): void {
     const view = pet.view()
     const name = view.character?.name
     // A dot when a newer version is waiting.
-    const dot = view.update.available === undefined ? '' : ' •'
+    const dot = view.cards.length > 0 ? ` ?${view.cards.length}` : view.update.available === undefined ? '' : ' •'
     if (process.platform === 'darwin') tray.setTitle(`${name === undefined ? '桌宠' : off ? `${[...name].slice(0, 4).join('')}·关` : [...name].slice(0, 4).join('')}${dot}`)
     tray.setToolTip(`${name === undefined ? APP_NAME : `${APP_NAME} · ${name}`}${view.update.available === undefined ? '' : ` · 有新版本 ${view.update.available.version}`}`)
     pet.refresh()
@@ -785,7 +794,7 @@ function barBounds(): Electron.Rectangle {
  * app: a window you called is allowed there; her own figure is not.
  */
 /** 真人桌宠 has a brain chosen: someone to talk to. */
-const petTalks = () => pet !== undefined && !pet.view().empty && pet.view().chat.choice.kind !== 'none'
+const petTalks = () => pet !== undefined && !pet.view().empty && (pet.view().chat.choice.kind !== 'none' || pet.view().cards.length > 0)
 
 function openBar(): void {
   // 真人桌宠 without a brain has nobody to talk to.

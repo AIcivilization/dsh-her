@@ -17,7 +17,7 @@
  */
 
 import { spawn, execFile, type ChildProcess } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
@@ -178,6 +178,49 @@ export class Autoloop {
     })
   }
 
+  private get channelFile(): string {
+    return join(this.dataDir, 'her-channel.json')
+  }
+
+  /**
+   * Ours: she is its channel (her-channel.ts), in place of the system
+   * notifications `init` set up, so a question does not come twice. Done once,
+   * before it starts: a key added while it runs is not known until it starts again.
+   */
+  private async prepareChannel(): Promise<void> {
+    if (existsSync(this.channelFile)) return
+    const rulesFile = join(this.dataDir, 'rules.json')
+    const rules = JSON.parse(readFileSync(rulesFile, 'utf8')) as Record<string, unknown>
+    rules.channels = { her: { name: '她', answerers: ['owner'] } }
+    rules.defaultChannels = ['her']
+    writeFileSync(rulesFile, `${JSON.stringify(rules, null, 2)}\n`)
+    const configFile = join(this.dataDir, 'config.json')
+    const config = JSON.parse(readFileSync(configFile, 'utf8')) as Record<string, unknown>
+    delete config.channels
+    writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 })
+    const key = await new Promise<string>((resolve, reject) => {
+      execFile(this.options.node, ['--disable-warning=ExperimentalWarning', this.program(), 'key', 'new', 'channel', 'her'], { env: this.env(), timeout: 30_000 }, (error, stdout) => {
+        const value = String(stdout).trim().split('\n').at(-1) ?? ''
+        if (error === null && /^[\w-]{20,}$/.test(value)) resolve(value)
+        else reject(new Error('没能给她一个通道密钥'))
+      })
+    })
+    writeFileSync(this.channelFile, `${JSON.stringify({ key })}\n`, { mode: 0o600 })
+    chmodSync(this.channelFile, 0o600)
+    this.log({ event: 'channel', ok: true })
+  }
+
+  /** Her channel's key and where to use it; undefined while she is not a channel of the one in use. */
+  channelAccess(): { url: string; key: string } | undefined {
+    if (this.current.kind !== 'bundled') return undefined
+    try {
+      const { key } = JSON.parse(readFileSync(this.channelFile, 'utf8')) as { key?: unknown }
+      return typeof key === 'string' ? { url: this.current.url, key } : undefined
+    } catch {
+      return undefined
+    }
+  }
+
   private run(): void {
     const child = spawn(this.options.node, ['--disable-warning=ExperimentalWarning', this.program(), 'up'], { env: this.env(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     this.child = child
@@ -220,6 +263,7 @@ export class Autoloop {
     }
     try {
       await this.init()
+      await this.prepareChannel()
     } catch (error) {
       this.current = { kind: 'none', why: `没能准备好：${(error as Error).message}` }
       return this.current

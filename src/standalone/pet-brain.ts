@@ -349,6 +349,8 @@ export class PetBrain {
         this.bodyLook = message.look ?? undefined
         break
       case 'user.text': {
+        // An answer to the question she is waiting on goes back to the loop, not into the conversation.
+        if (this.answerTyped(message.text)) break
         const chat = this.ensureChat()
         if (chat !== undefined) chat.hear(message.text)
         // No brain chosen: say so rather than seem broken.
@@ -565,6 +567,57 @@ export class PetBrain {
   async setKey(key: string): Promise<void> {
     await this.secrets.set(API_KEY_NAME, key)
     this.hasKey = key.trim() !== ''
+  }
+
+  // ── the loop's cards (her-channel.ts) ──────────────────────────────────
+
+  private cards: { meant(text: string): { id: number; choice: number } | undefined; answer(id: number, choice: number): Promise<string> } | undefined
+
+  /** Where answers to the loop's questions go (set when she is its channel). */
+  setCards(cards: PetBrain['cards']): void {
+    this.cards = cards
+  }
+
+  /** In her quiet hours now. */
+  private quietNow(): boolean {
+    const at = new Date(this.now())
+    const minute = at.getHours() * 60 + at.getMinutes()
+    const { quietFrom: from, quietTo: to } = this.settings
+    return from <= to ? minute >= from && minute < to : minute >= from || minute < to
+  }
+
+  /**
+   * Tell you something from the loop: out loud and noted for her brain when
+   * she talks, a bubble when she does not. Not while she is switched off or in
+   * her quiet hours: the question waits in her tray menu.
+   */
+  tellCard(words: string): boolean {
+    if (!this.someone() || this.settings.off || this.quietNow()) return false
+    const chat = this.ensureChat()
+    if (chat !== undefined) chat.sayOwnLine(words, `（备注：你刚才替接活的程序转告了对方：「${words.replace(/\n/g, ' ')}」。对方要是回答，会直接交回去，不用你再问。）`)
+    else this.broadcast({ t: 'bubble', cid: this.current().cid, text: words, ttlMs: 20_000 })
+    this.log({ event: 'card-told' })
+    return true
+  }
+
+  /** What you typed, when it answers the question waiting: sent back, and she says what you chose. */
+  private answerTyped(text: string): boolean {
+    const meant = this.cards?.meant(text)
+    if (meant === undefined || this.cards === undefined) return false
+    void this.cards.answer(meant.id, meant.choice).then(
+      chosen => this.confirmAnswer(chosen),
+      (error: Error) => this.bubble(`（${error.message}）`),
+    )
+    return true
+  }
+
+  /** She says what you chose (out loud when she talks). */
+  confirmAnswer(chosen: string): void {
+    if (!this.someone()) return
+    const line = `好，就按「${chosen}」来，我交回去了。`
+    const chat = this.ensureChat()
+    if (chat !== undefined) chat.sayOwnLine(line, `（备注：对方选了「${chosen}」，已经交回给接活的程序。）`)
+    else this.bubble(line)
   }
 
   setVoice(on: boolean): void {

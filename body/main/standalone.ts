@@ -22,6 +22,7 @@ import { PetBrain, type PetState } from '../../src/standalone/pet-brain.ts'
 import type { BrainChoice } from '../../src/standalone/pet-chat.ts'
 import { FIRST_CHECK_AFTER_MS, PlayerUpdates, type UpdateState } from '../../src/standalone/player-update.ts'
 import { Autoloop, type AutoloopState } from '../../src/standalone/autoloop.ts'
+import { cardWords, HerChannel, type Card } from '../../src/standalone/her-channel.ts'
 import { cannotReplace, goBack, replaceWith } from './update.ts'
 import { PACKAGED } from './packaged.ts'
 import { DESIGN_FILE, translocated } from './standalone-where.ts'
@@ -67,6 +68,8 @@ export interface PetView extends PetState {
   app: { name: string; version: string; packaged: boolean; autostart: boolean; translocated: boolean }
   /** The loop she lives by (agent-autoloop): on or off, and which one. */
   loop: AutoloopState & { on: boolean }
+  /** Its questions waiting for your answer. */
+  cards: Card[]
   /** Updates: what was found, the download under way, why this copy cannot replace itself. */
   update: UpdateState & { progress?: { done: number; total: number }; busy: boolean; cannot?: string }
   /** What just went wrong, in words. */
@@ -100,6 +103,8 @@ export class Standalone {
   readonly brain: PetBrain
   readonly updates: PlayerUpdates
   readonly loop: Autoloop
+  /** She is the loop's channel: its cards come to her. */
+  readonly channel: HerChannel
   private updateTimer: NodeJS.Timeout | undefined
   private readonly hooks: BodyHooks
   private window: BrowserWindow | undefined
@@ -118,6 +123,13 @@ export class Standalone {
       nodeEnv: { ELECTRON_RUN_AS_NODE: '1' },
       log: entry => console.log(JSON.stringify(entry)),
     })
+    this.channel = new HerChannel({
+      access: async () => this.loop.channelAccess(),
+      tell: card => { this.brain.tellCard(cardWords(card)) },
+      changed: () => this.hooks.changed(),
+      log: entry => console.log(JSON.stringify(entry)),
+    })
+    this.brain.setCards({ meant: text => this.channel.meant(text), answer: (id, choice) => this.channel.answer(id, choice) })
     const answer = <T>(work: () => T | Promise<T>) => async (): Promise<PetView> => {
       this.error = undefined
       try {
@@ -179,10 +191,23 @@ export class Standalone {
     setTimeout(() => void this.lookForUpdate(), FIRST_CHECK_AFTER_MS).unref()
     this.updateTimer = setInterval(() => void this.lookForUpdate(), UPDATE_TICK_MS)
     this.updateTimer.unref()
-    if (this.brain.state().settings.loop) void this.loop.start().then(() => this.hooks.changed())
+    if (this.brain.state().settings.loop) void this.startLoop().then(() => this.hooks.changed())
+  }
+
+  /** The loop, and her as its channel when it is ours. */
+  private async startLoop(): Promise<void> {
+    await this.loop.start()
+    if (this.loop.channelAccess() !== undefined) this.channel.start()
+  }
+
+  /** A question answered from her tray menu: sent back, and she says what you chose. */
+  async answerCard(id: number, choice: number): Promise<void> {
+    const chosen = await this.channel.answer(id, choice)
+    this.brain.confirmAnswer(chosen)
   }
 
   async stop(): Promise<void> {
+    this.channel.stop()
     clearInterval(this.updateTimer)
     await this.loop.stop()
     await this.brain.stop()
@@ -200,6 +225,7 @@ export class Standalone {
         translocated: translocated(),
       },
       loop: { ...this.loop.state(), on: this.brain.state().settings.loop },
+      cards: this.channel.waiting(),
       update: {
         ...this.updates.state(),
         ...(this.updates.progress === undefined ? {} : { progress: this.updates.progress }),
@@ -227,10 +253,17 @@ export class Standalone {
     if (change.voice !== undefined) this.brain.setVoice(change.voice)
     if (change.loop !== undefined) {
       this.brain.setLoop(change.loop)
-      if (change.loop) await this.loop.start()
-      else await this.loop.off()
+      if (change.loop) await this.startLoop()
+      else {
+        this.channel.stop()
+        await this.loop.off()
+      }
     }
-    if (change.loopUse !== undefined) await this.loop.choose(change.loopUse)
+    if (change.loopUse !== undefined) {
+      this.channel.stop()
+      await this.loop.choose(change.loopUse)
+      if (this.loop.channelAccess() !== undefined) this.channel.start()
+    }
     if (change.stage !== undefined) await this.brain.playStage(change.stage)
   }
 
