@@ -21,6 +21,7 @@ const bridge: HerBridge = {
   onHold: listener => { ipcRenderer.on('hold', (_event, on: boolean) => listener(on)) },
   onBar: listener => { ipcRenderer.on('bar-open', (_event, open: boolean) => listener(open)) },
   openDsh: () => ipcRenderer.send('open-dsh'),
+  onColors: listener => { ipcRenderer.on('colors', (_event, colors) => listener(colors)) },
 }
 
 contextBridge.exposeInMainWorld('her', bridge)

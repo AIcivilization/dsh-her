@@ -33,6 +33,7 @@ import { Mic } from './mic.ts'
 import { Player } from './player.ts'
 import { SpeechPlayer } from './speech-player.ts'
 import { SAMPLE_RATE, toPcm16 } from './vad.ts'
+import { followColors } from './colors.ts'
 
 declare global {
   interface Window {
@@ -594,6 +595,7 @@ window.her.onBar(open => document.body.classList.toggle('bar-open', open))
 window.her.onTalk(talk)
 window.her.onMicMode(setMicMode)
 window.her.onBrain(onBrain)
+followColors(listener => window.her.onColors(listener))
 window.her.onStatus(status => { linkStatus = status })
 
 /**

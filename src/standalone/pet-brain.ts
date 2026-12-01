@@ -35,7 +35,10 @@ import { StageStore } from '../engine/stage-store.ts'
 import { useFfmpeg } from '../pack/media.ts'
 import { listPacks } from '../pack/settings.ts'
 import type { Scene, When } from '../pack/stage.ts'
-import { PROTOCOL_VERSION, type BodyMessage, type BrainMessage, type DeskPlaces, type LookView, type PackSummary } from '../protocol/index.ts'
+import { PROTOCOL_VERSION, type BarColors, type BodyMessage, type BrainMessage, type DeskPlaces, type LookView, type PackSummary } from '../protocol/index.ts'
+import { planDesign } from '../core/design-pack.ts'
+import { parseSkin } from '../core/skin.ts'
+import { readZip } from '../core/zip.ts'
 import { BrainServer, type BodyClient, type Discovery } from '../server/brain-server.ts'
 import { findClaude } from '../engine/brains/claude-code.ts'
 import type { FrontBrain } from '../engine/front-brain.ts'
@@ -303,8 +306,29 @@ export class PetBrain {
         ...(tray === undefined ? {} : { tray }),
         ...(holdKey === undefined ? {} : { holdKey }),
         ...(petScale === undefined ? {} : { petScale }),
+        colors: this.colors(),
       },
     }
+  }
+
+  /** The colours of her bubble and talk bar from a 设计包's skin, if it has them. */
+  private skinColors(token: string): BarColors | undefined {
+    try {
+      const { plan } = planDesign(readZip(readFileSync(join(this.paths.root, 'uploads', 'designs', `${token}.zip`))))
+      const file = plan?.skinFiles.find(f => f.name === 'skin.json')
+      if (plan === undefined || file === undefined) return undefined
+      const { skin } = parseSkin(JSON.parse(new TextDecoder().decode(file.data)), 'design', plan.skinFiles.map(f => f.name))
+      return skin?.bar === undefined || Object.keys(skin.bar).length === 0 ? undefined : skin.bar
+    } catch {
+      return undefined
+    }
+  }
+
+  /** The colours of the character of now (null: the body's own). */
+  private colors(): BarColors | null {
+    if (!this.someone()) return null
+    const saved = this.readJson(join('characters', this.current().cid, 'colors.json')) as BarColors | undefined
+    return saved !== undefined && typeof saved === 'object' && saved !== null ? saved : null
   }
 
   /** She comes out on a body: her opening clip when its time has come, then a word of hello. */
@@ -639,8 +663,11 @@ export class PetBrain {
    * never the skin (there is no DSH to wear it). She becomes the one shown.
    */
   async installDesign(token: string, choice: Partial<DesignChoice> = {}): Promise<{ record: InstalledDesign; notes: string[] }> {
+    // The skin itself is for DSH's page; its colours for her bubble and talk bar are kept with her.
+    const colors = this.skinColors(token)
     const { record, notes } = this.designs.apply(token, { character: true, switchTo: true, intro: true, setIntro: true, materials: true, ...choice, skin: false, wearSkin: false })
     this.log({ event: 'design-pack', action: 'install', id: record.id, cid: record.cid ?? null })
+    if (record.cid !== undefined && colors !== undefined) writeFileSync(join(this.paths.characters, record.cid, 'colors.json'), `${JSON.stringify(colors, null, 2)}\n`)
     if (record.cid === undefined) notes.push('这个设计包里没有人物，只把素材放进来了')
     else if (choice.switchTo !== false) {
       this.people.use(record.cid)

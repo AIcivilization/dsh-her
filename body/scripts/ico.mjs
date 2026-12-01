@@ -43,3 +43,24 @@ export function png(size, rgba) {
   ihdr.writeUInt8(6, 9)
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
 }
+
+/**
+ * Her icon for macOS: the same picture with the margin a Mac icon has (its
+ * artwork sits inside about 82% of the canvas), as an .iconset folder of PNGs
+ * that `iconutil -c icns` turns into the app's .icns.
+ */
+export function macIconset(dir, writeFile) {
+  const one = (size) => {
+    const inner = Math.round(size * 0.82)
+    const art = iconPixels(inner)
+    const canvas = new Uint8Array(size * size * 4)
+    const off = Math.floor((size - inner) / 2)
+    for (let y = 0; y < inner; y++) canvas.set(art.subarray(y * inner * 4, (y + 1) * inner * 4), ((y + off) * size + off) * 4)
+    return png(size, canvas)
+  }
+  for (const base of [16, 32, 128, 256, 512]) {
+    writeFile(`${dir}/icon_${base}x${base}.png`, one(base))
+    writeFile(`${dir}/icon_${base}x${base}@2x.png`, one(base * 2))
+  }
+}
+

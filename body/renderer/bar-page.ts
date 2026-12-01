@@ -5,6 +5,7 @@
 
 import type { HerBridge } from '../shared/types.ts'
 import { TalkBar } from './talk-bar.ts'
+import { followColors } from './colors.ts'
 
 declare global {
   interface Window {
@@ -33,3 +34,4 @@ void window.her.send({ t: 'talk.get' })
 window.addEventListener('focus', () => bar.focus())
 // Clicking elsewhere puts it away, unless something is typed or held.
 window.addEventListener('blur', () => { if (bar.idle) window.close() })
+followColors(listener => window.her.onColors(listener))

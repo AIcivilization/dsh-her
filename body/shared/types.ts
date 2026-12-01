@@ -1,6 +1,6 @@
 /** Shapes shared by the body's main process, preload and page. */
 
-import type { BodyMessage, BrainMessage } from '../../src/protocol/index.ts'
+import type { BarColors, BodyMessage, BrainMessage } from '../../src/protocol/index.ts'
 import type { BodyConfig } from '../../src/pack/types.ts'
 import type { LinkStatus } from '../main/brain-link.ts'
 
@@ -47,4 +47,6 @@ export interface HerBridge {
   onBar(listener: (open: boolean) => void): void
   /** Bring dsh to the front (its page then opens her conversation). */
   openDsh(): void
+  /** Her bubble and talk bar in her design's colours (null: the page's own). */
+  onColors(listener: (colors: BarColors | null) => void): void
 }

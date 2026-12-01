@@ -25,7 +25,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import type { BodyMessage, BrainMessage, DeskPlaces, PackSummary } from '../../src/protocol/index.ts'
+import type { BarColors, BodyMessage, BrainMessage, DeskPlaces, PackSummary } from '../../src/protocol/index.ts'
 import { cleanPlace, pickScene, shouldSwitch, type Look, type LookPrefs } from '../../src/pack/look.ts'
 import type { BodyConfig, LinkStatus, MicMode, Mode, PackInfo } from '../shared/types.ts'
 import { BrainLink } from './brain-link.ts'
@@ -134,6 +134,16 @@ let focus = false
 let off = settings.off === true
 /** When either of you last said something: no scene changes mid-conversation. */
 let lastTalkAt = 0
+/** Her bubble and talk bar in her design's colours, from the brain; every window gets them when it loads. */
+let barColors: BarColors | null = null
+function setColors(colors: BarColors | null): void {
+  barColors = colors
+  toPage('colors', colors)
+}
+app.on('browser-window-created', (_event, window) => {
+  window.webContents.on('did-finish-load', () => window.webContents.send('colors', barColors))
+})
+
 /** 真人桌宠 before any 设计包 came in: there is nobody to show. */
 let nobody = false
 /** 真人桌宠: the brain inside this program and its settings window. */
@@ -1116,6 +1126,7 @@ if (!app.requestSingleInstanceLock()) {
           if (message.config.holdKey !== undefined && message.config.holdKey !== (settings.holdKey === true)) setHoldKey(message.config.holdKey, false)
           if (message.config.petScale !== undefined) setPetScale(message.config.petScale, false)
           setPixel(message.config.pixel)
+          setColors(message.config.colors ?? null)
           refreshTray()
           reportPacks()
           reportMode()
@@ -1133,6 +1144,7 @@ if (!app.requestSingleInstanceLock()) {
           if (message.holdKey !== undefined) setHoldKey(message.holdKey, false)
           if (message.petScale !== undefined) setPetScale(message.petScale, false)
           if ('pixel' in message) setPixel(message.pixel)
+          if (message.colors !== undefined) setColors(message.colors)
           if (message.places !== undefined || message.tray !== undefined || message.holdKey !== undefined || message.petScale !== undefined) reportPrefs()
           return
         } else if (message.t === 'intro') {

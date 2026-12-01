@@ -41,7 +41,7 @@ import { buildSystemPrompt, cardText, DEFAULT_VOICE, extractCues, extractSounds,
 import { personaHash as linesHash } from '../core/lines.ts'
 import { digestPrompt, notePrompt, parseDigest, transcriptOf } from '../memory/digest.ts'
 import { dayOf, FileMemory } from '../memory/store.ts'
-import { PROTOCOL_VERSION, SETTINGS_PAGES, type BodyMessage, type BrainMessage, type DeskPlaces, type LookView, type PackSummary, type SettingsPage, type TalkView, type WindowMode } from '../protocol/index.ts'
+import { PROTOCOL_VERSION, SETTINGS_PAGES, type BodyMessage, type BrainMessage, type DeskPlaces, type LookView, type PackSummary, type SettingsPage, type TalkView, type WindowMode, type BarColors } from '../protocol/index.ts'
 import { saveClipUses } from '../pack/load.ts'
 import { listPacks, loadSettings } from '../pack/settings.ts'
 import { listLooks } from '../pack/looks.ts'
@@ -1070,6 +1070,13 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
   }
   const skins = new Skins(paths.root)
   /** 像素动画 (docs/像素动画设计.md): shared, like skins. */
+  /** The skin's colours for her bubble and talk bar: the desktop body uses them too (the page has them from the skin's CSS). */
+  const skinBar = (): BarColors | null => {
+    const id = skins.current()
+    const bar = id === undefined ? undefined : skins.get(id)?.skin.bar
+    return bar === undefined || Object.keys(bar).length === 0 ? null : bar
+  }
+  skins.onUse = () => server?.broadcast({ t: 'config', colors: skinBar() })
   const pixels = new Pixels(paths.root)
   /** 像素工坊's drafts (docs/像素工坊设计.md). */
   const drafts = new PixelDrafts(paths.root)
@@ -2095,7 +2102,7 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
           v: PROTOCOL_VERSION,
           sessionId: session?.sessionId ?? '',
           characters: [{ cid, name: character.name, mode: 'overlay' }],
-          config: { mic: config.voice.mic, bargeIn: true, focus: initiative.focused, off: herOff, ...bodyPrefs(), ...(character.pixel === undefined ? {} : { pixel: character.pixel }) },
+          config: { mic: config.voice.mic, bargeIn: true, focus: initiative.focused, off: herOff, ...bodyPrefs(), ...(character.pixel === undefined ? {} : { pixel: character.pixel }), colors: skinBar() },
         }
       },
       message: (_client, message, audio) => onBodyMessage(message, audio),

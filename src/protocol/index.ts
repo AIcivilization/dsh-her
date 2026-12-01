@@ -140,7 +140,17 @@ export interface Welcome {
   sessionId: string
   characters: CharacterView[]
   /** `focus`: she is not speaking first, for the body's menu. `off`: she is switched off (no window, no listening). */
-  config: { mic: 'push-to-talk' | 'always'; bargeIn: boolean; focus?: boolean; off?: boolean; places?: DeskPlaces; tray?: boolean; holdKey?: boolean; petScale?: number; pixel?: number }
+  config: { mic: 'push-to-talk' | 'always'; bargeIn: boolean; focus?: boolean; off?: boolean; places?: DeskPlaces; tray?: boolean; holdKey?: boolean; petScale?: number; pixel?: number; colors?: BarColors | null }
+}
+
+/**
+ * Her bubble and talk bar in the colours of her design (a skin's `bar`, each
+ * for light and dark): null goes back to the body's own.
+ */
+export interface BarColors {
+  background?: { light: string; dark: string }
+  text?: { light: string; dark: string }
+  accent?: { light: string; dark: string }
 }
 
 /** The two places of the desktop: in the wallpaper, floating on top. Both on: both at once. */
@@ -190,7 +200,7 @@ export type BrainMessage =
   | { t: 'heard'; cid: string; uttId: string; text: string; ignored?: 'echo' | 'filler' }
   | { t: 'ask'; cid: string; id: string; question: string; options: string[] }
   | { t: 'mode'; cid: string; mode: WindowMode; screen?: number; pos?: { x: number; y: number }; scale?: number }
-  | { t: 'config'; mic?: 'push-to-talk' | 'always'; bargeIn?: boolean; focus?: boolean; off?: boolean; places?: DeskPlaces; tray?: boolean; holdKey?: boolean; petScale?: number; pixel?: number }
+  | { t: 'config'; mic?: 'push-to-talk' | 'always'; bargeIn?: boolean; focus?: boolean; off?: boolean; places?: DeskPlaces; tray?: boolean; holdKey?: boolean; petScale?: number; pixel?: number; colors?: BarColors | null }
   /** Let the user choose a folder on the body's computer and import it (progress and report follow). */
   | { t: 'pack.pick'; id: string; ffmpeg?: string }
   | { t: 'pack.import'; id: string; dir: string }

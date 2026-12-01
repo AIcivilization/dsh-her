@@ -33,7 +33,7 @@ import { closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readd
 import { crc32, deflateRawSync } from 'node:zlib'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ico } from './ico.mjs'
+import { ico, macIconset } from './ico.mjs'
 
 const bodyDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -238,6 +238,14 @@ if (platform === 'darwin') {
       run('/usr/libexec/PlistBuddy', ['-c', command, plist])
     }
   }
+
+  // Her icon instead of Electron's (drawn in code, shared/icon.ts).
+  const iconset = join(stage, 'her.iconset')
+  mkdirSync(iconset, { recursive: true })
+  macIconset(iconset, writeFileSync)
+  run('iconutil', ['-c', 'icns', iconset, '-o', join(resources, 'her.icns')])
+  rmSync(iconset, { recursive: true, force: true })
+  set('CFBundleIconFile', 'string', 'her.icns')
 
   // An ad-hoc signature: Apple Silicon runs nothing unsigned. A Developer ID
   // signature and notarization go here once there is an Apple developer account

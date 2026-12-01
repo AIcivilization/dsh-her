@@ -28,6 +28,8 @@ export interface SkinEntry {
 export class Skins {
   private readonly root: string
   private readonly home: string
+  /** Told after another skin was put on (or none): the desktop body follows its bar colours. */
+  onUse: ((id: string | undefined) => void) | undefined
 
   constructor(home: string) {
     this.home = home
@@ -75,6 +77,7 @@ export class Skins {
     if (id !== undefined && this.get(id) === undefined) throw new Error('没有这套皮肤')
     mkdirSync(this.home, { recursive: true })
     writeFileSync(join(this.home, 'skin.json'), `${JSON.stringify({ id: id ?? null })}\n`)
+    this.onUse?.(id)
   }
 
   /** A file of a skin, to serve it. */

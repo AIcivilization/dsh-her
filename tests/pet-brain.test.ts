@@ -213,3 +213,27 @@ test('真人桌宠 talking: no brain says how to get one; with one, what you typ
     await brain.stop()
   }
 })
+
+test("真人桌宠 wears her design's colours: the skin's bar colours go to the body, kept with her", async () => {
+  const home = mkdtempSync(join(tmpdir(), 'her-pet-colors-'))
+  const bar = { background: { light: 'rgba(255,240,245,0.96)', dark: 'rgba(60,20,40,0.96)' }, text: { light: '#4a1030', dark: '#ffe6f0' }, accent: { light: '#e0457b', dark: '#ff8fb5' } }
+  const pink = makeZip([
+    { name: 'design.json', data: bytes(JSON.stringify({ format: 'dsh-her-design@1', id: 'sakura', name: '樱花糖', version: '1.0.0', author: '某人', license: 'CC BY 4.0', character: { name: '樱花糖', persona: '你是樱花糖。' }, skin: 'skin' })) },
+    { name: 'skin/skin.json', data: bytes(JSON.stringify({ name: '樱花', bar })) },
+  ])
+  const brain = new PetBrain({ home, version: '0.9.0', preferredPort: 39900 + Math.floor(Math.random() * 90), comeOutAfterMs: 20 })
+  await brain.start()
+  try {
+    await brain.installDesign(brain.previewDesign(pink).token)
+    const her = await body(home)
+    assert.deepEqual((await her.wait('welcome')).config.colors, bar)
+    her.close()
+    // Another one without a skin: the body's own colours.
+    await brain.installDesign(brain.previewDesign(design()).token)
+    const next = await body(home)
+    assert.equal((await next.wait('welcome')).config.colors, null)
+    next.close()
+  } finally {
+    await brain.stop()
+  }
+})

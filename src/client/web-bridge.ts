@@ -185,6 +185,8 @@ window.her = {
   },
   // The page is dsh already.
   openDsh: () => {},
+  // The page's skin already sets her bar's colours (core/skin.ts skinCss): nothing to follow here.
+  onColors: () => {},
 } satisfies HerBridge
 
 window.addEventListener('mouseup', () => host()?.dragEnd())
