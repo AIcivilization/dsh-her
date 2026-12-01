@@ -141,7 +141,7 @@ export class Initiative {
 
   /** From the page: have her say something now, whatever the clock says; returns what she said. */
   async tryNow(): Promise<string> {
-    if (this.deps.off()) throw new Error('她关着：先在页面顶上点"叫她出来"')
+    if (this.deps.off()) throw new Error('她关着：先叫她出来')
     if (!this.deps.bodyHere()) throw new Error('身体还没连上，她没法开口')
     if (this.composing || this.deps.busy()) throw new Error('她正在说话，等她说完')
     this.composing = true

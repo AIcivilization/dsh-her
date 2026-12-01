@@ -173,3 +173,14 @@ test('a round of only tool calls is not an empty reply; a turn of only tools is 
   }
 })
 
+
+test('one answer outside the conversation: no tools, no session, her prompt as the system prompt', async () => {
+  const { b, seen } = brain()
+  assert.equal(await b.complete('你是小禾。', '说一句', 600), '「你是小禾。」听到了：说一句')
+  const args = seen().find(e => e.started !== undefined)!.started!
+  for (const flag of ['--no-session-persistence', '--strict-mcp-config']) assert.ok(args.includes(flag), flag)
+  assert.equal(args[args.indexOf('--tools') + 1], '')
+  assert.equal(b.sessionId, undefined, 'the conversation was not started')
+  await assert.rejects(b.complete('你是小禾。', '登录', 600), /\/login/)
+  await b.dispose()
+})

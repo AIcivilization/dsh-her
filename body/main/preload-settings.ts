@@ -21,6 +21,8 @@ export interface PetBridge {
   goBack(): Promise<PetView>
   /** Keep her API key (empty: forget it). */
   setKey(key: string): Promise<PetView>
+  /** Have her say something of her own now. */
+  tryFirst(): Promise<PetView>
   /** Open her talk bar. */
   talk(): void
   quit(): void
@@ -41,6 +43,7 @@ const bridge: PetBridge = {
   getUpdate: () => ipcRenderer.invoke('pet:update-get'),
   goBack: () => ipcRenderer.invoke('pet:update-back'),
   setKey: key => ipcRenderer.invoke('pet:key', key),
+  tryFirst: () => ipcRenderer.invoke('pet:first-try'),
   talk: () => ipcRenderer.send('pet:talk'),
   quit: () => ipcRenderer.send('pet:quit'),
   onChanged: listener => { ipcRenderer.on('pet:changed', () => listener()) },

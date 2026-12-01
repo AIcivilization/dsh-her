@@ -91,6 +91,9 @@ export interface PetChange {
   /** Who she talks with (pet-chat.ts), and whether out loud. */
   brain?: BrainChoice
   voice?: boolean
+  /** She speaks first (on), at most this many times a day. */
+  firstOn?: boolean
+  firstPerDay?: number
   /** She takes on work (agent-autoloop); and which one, when the user was asked. */
   loop?: boolean
   loopUse?: 'own' | 'bundled'
@@ -158,6 +161,7 @@ export class Standalone {
     ipcMain.handle('pet:update-back', () => answer(() => goBack(this.updates))())
     // Her API key: from the settings window straight to where keys are kept (never into a file of hers or a log).
     ipcMain.handle('pet:key', (_event, key: string) => answer(() => this.brain.setKey(typeof key === 'string' ? key : ''))())
+    ipcMain.handle('pet:first-try', () => answer(() => this.brain.tryFirst())())
     ipcMain.on('pet:talk', () => this.hooks.talk())
     ipcMain.on('pet:quit', () => app.quit())
   }
@@ -251,6 +255,7 @@ export class Standalone {
     if (change.autoUpdate !== undefined) this.updates.setAuto(change.autoUpdate)
     if (change.brain !== undefined) await this.brain.setBrain(change.brain)
     if (change.voice !== undefined) this.brain.setVoice(change.voice)
+    if (change.firstOn !== undefined || change.firstPerDay !== undefined) this.brain.setFirst({ ...(change.firstOn === undefined ? {} : { on: change.firstOn }), ...(change.firstPerDay === undefined ? {} : { perDay: change.firstPerDay }) })
     if (change.loop !== undefined) {
       this.brain.setLoop(change.loop)
       if (change.loop) await this.startLoop()

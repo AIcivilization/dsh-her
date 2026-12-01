@@ -118,6 +118,22 @@ export class ApiKeyBrain implements FrontBrain {
     this.interrupt()
   }
 
+  /** One answer outside the conversation, not streamed. */
+  async complete(system: string, user: string, maxTokens: number): Promise<string> {
+    const key = await this.options.key()
+    if (key === undefined || key === '') throw new Error('还没有填 API key：在设置里填一个')
+    const url = `${this.base}/chat/completions`
+    const res = await (this.options.fetch ?? fetch)(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+      body: JSON.stringify({ model: this.options.model ?? DEFAULT_MODEL, max_tokens: maxTokens, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
+      signal: AbortSignal.timeout(45_000),
+    }).catch((error: Error) => { throw new Error(explain(url, error)) })
+    if (!res.ok) throw new Error(explainKeyError(res.status, await res.text().catch(() => '')))
+    const body = await res.json() as { choices?: Array<{ message?: { content?: string } }> }
+    return (body.choices?.[0]?.message?.content ?? '').trim()
+  }
+
   async say(text: string, via: 'voice' | 'text' | 'command'): Promise<void> {
     // A reply still going is stopped first (Conversation cuts her off before; this is for anyone else).
     this.abort?.abort()

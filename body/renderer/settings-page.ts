@@ -215,6 +215,19 @@ function chatRows(view: PetView): HTMLElement[] {
   }
   if (choice.kind !== 'none') {
     rows.push(row('她出声', '微软 Edge 的声音，要联网；第一次用时会自己装一个小工具，装好之前她只出字', check(chat.voice, on => void ask(() => window.pet.set({ voice: on })))))
+    const first = chat.first
+    if (first !== undefined) {
+      const perDay = h('select', { disabled: !first.on, onchange: (event: Event) => void ask(() => window.pet.set({ firstPerDay: Number((event.target as HTMLSelectElement).value) })) },
+        ...[1, 2, 3, 5, 8].map(n => h('option', { value: String(n), selected: first.perDay === n }, `一天最多 ${n} 次`)))
+      const said = first.last === undefined ? '' : `。上一次：「${[...first.last.text].slice(0, 30).join('')}」`
+      const status = !first.on ? '关着：她只在你找她时说话'
+        : first.focus ? '专注中，她不主动说话（右键托盘可以取消）'
+          : `今天说过 ${first.today} 次${first.why === undefined ? '' : `；现在不说：${first.why}`}${said}`
+      rows.push(row('她会先开口', `你回到电脑前、到了你记着的事、或者陪了你一阵，她会主动说一句。安静时段不说。${status}`, h('span', { style: 'display:flex;gap:6px;align-items:center' },
+        check(first.on, on => void ask(() => window.pet.set({ firstOn: on }))),
+        perDay,
+        h('button', { disabled: !first.on, onclick: () => void ask(() => window.pet.tryFirst()) }, '试一下'))))
+    }
     rows.push(row('和她说话', `${navigator.platform.startsWith('Mac') ? '⌃⌥↩' : 'Ctrl+Alt+Enter'}，或双击她。这一版只能打字，还听不见`, h('button', { onclick: () => window.pet.talk() }, '打开对话条')))
     rows.push(row('用的是你自己的账号', '她每说一句都算在你的 Claude 或 API 账号上。各家更建议经常自动用的场合用 API key；个人订阅的额度主要是给人自己用的', undefined))
   }

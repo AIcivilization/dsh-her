@@ -14,6 +14,14 @@ if (at('--resume') === 'gone') {
   process.stderr.write('No conversation found with session ID: gone\n')
   process.exit(1)
 }
+// One answer outside the conversation (`-p --output-format json <prompt>`): printed whole, then gone.
+if (at('--output-format') === 'json') {
+  const user = args.at(-1)
+  out(user.includes('登录')
+    ? { type: 'result', subtype: 'success', is_error: true, result: 'Failed to authenticate: OAuth session expired' }
+    : { type: 'result', subtype: 'success', is_error: false, result: ` 「${at('--system-prompt')}」听到了：${user} ` })
+  process.exit(0)
+}
 let telling
 let pendingCut
 const delta = (text) => out({ type: 'stream_event', session_id: session, parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })

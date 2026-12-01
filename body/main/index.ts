@@ -683,6 +683,7 @@ function petMenu(): Electron.MenuItemConstructorOptions[] {
     ...asks,
     ...(view.chat.choice.kind === 'none' && view.cards.length === 0 ? [] : [{ label: `和她说话（${process.platform === 'darwin' ? '⌃⌥↩' : 'Ctrl+Alt+Enter'}）`, click: () => openBar() }]),
     { label: '关掉她', click: () => setOff(true, true) },
+    ...(view.chat.choice.kind === 'none' ? [] : [{ label: '专注一会儿（2 小时不主动说话）', type: 'checkbox' as const, checked: focus, click: (item: Electron.MenuItem) => { link?.send({ t: 'focus.set', on: item.checked }) } }]),
     ...(look === undefined ? [] : [sceneMenu(look)]),
     { type: 'separator' },
     { label: '浮在桌面上', type: 'checkbox', checked: shownPlaces().overlay && mode !== 'window', click: box => setPlaces({ ...shownPlaces(), overlay: box.checked }, true) },

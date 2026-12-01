@@ -280,6 +280,32 @@ export class ClaudeCodeBrain implements FrontBrain {
     setTimeout(() => { if (child.exitCode === null) child.kill() }, 3000).unref()
   }
 
+  /** One answer from a `claude -p` of its own: no conversation, no tools, nobody's settings. */
+  complete(system: string, user: string, _maxTokens: number): Promise<string> {
+    const program = this.options.program ?? findClaude()
+    if (program === undefined) return Promise.reject(new Error('这台电脑上没有 Claude Code（claude）'))
+    const args = ['-p', '--output-format', 'json', '--system-prompt', system, '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--no-session-persistence',
+      ...(this.options.model === undefined ? [] : ['--model', this.options.model]), user]
+    return new Promise((resolve, reject) => {
+      mkdirSync(this.options.cwd, { recursive: true })
+      const child = this.options.spawn?.(program, args, this.options.cwd) ?? spawn(program, args, { cwd: this.options.cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+      let out = ''
+      child.stdout?.on('data', (chunk: Buffer) => { out += chunk })
+      const timer = setTimeout(() => child.kill(), 60_000)
+      child.on('error', error => { clearTimeout(timer); reject(error) })
+      child.on('exit', () => {
+        clearTimeout(timer)
+        try {
+          const result = JSON.parse(out.trim().split('\n').at(-1) ?? '{}') as { result?: unknown; is_error?: unknown }
+          if (result.is_error === true || typeof result.result !== 'string') reject(new Error(explainClaudeError(String(result.result ?? '没有回答'))))
+          else resolve(result.result.trim())
+        } catch {
+          reject(new Error('Claude Code 没有给出回答'))
+        }
+      })
+    })
+  }
+
   async dispose(): Promise<void> {
     this.stop()
     await this.mcp?.close()

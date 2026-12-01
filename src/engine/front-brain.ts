@@ -24,5 +24,11 @@ export interface FrontBrain {
   readonly sessionId: string | undefined
   /** Why the last reply had no words, in plain words, when the brain knows (a login that expired, no model…). */
   readonly lastError?: string | undefined
+  /**
+   * One small model call outside the conversation (her opening line, her
+   * touch lines): the whole answer as text. Never touches the conversation, so
+   * a slow or failed one leaves it as it was.
+   */
+  complete?(system: string, user: string, maxTokens: number): Promise<string>
   dispose(): Promise<void>
 }

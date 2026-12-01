@@ -140,3 +140,22 @@ test('cut off mid-reply: nothing more is said, and what she said stays; a bad ke
   assert.throws(() => new ApiKeyBrain({ base: 'http://evil.example/v1', key: async () => 'k', historyFile: '/tmp/x', prompt: () => '', context: () => '', tools: () => [], events: { start() {}, sentence() {}, end() {} } }), /https/)
   assert.match(explainKeyError(402, ''), /余额/)
 })
+
+test('one answer outside the conversation: not streamed, not kept, a few tokens', async () => {
+  const s = await service([
+    res => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ choices: [{ message: { content: ' 你回来啦。 ' } }] })) },
+    res => res.writeHead(401).end('bad key'),
+  ])
+  const { b } = brain(s.base)
+  try {
+    assert.equal(await b.complete('你是小禾。', '说一句', 600), '你回来啦。')
+    const asked = s.asked[0]!.body as unknown as { max_tokens: number; stream?: boolean; messages: Array<{ role: string }> }
+    assert.equal(asked.max_tokens, 600)
+    assert.equal(asked.stream, undefined)
+    assert.deepEqual(asked.messages.map(m => m.role), ['system', 'user'])
+    assert.equal(b.sessionId, undefined, 'nothing kept')
+    await assert.rejects(b.complete('你是小禾。', '说一句', 600), /API key 不对/)
+  } finally {
+    s.close()
+  }
+})

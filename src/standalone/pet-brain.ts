@@ -125,7 +125,19 @@ export interface PetState {
   introName?: string
   bodies: number
   /** Talking with her: the brain chosen, whether Claude Code is on this computer, whether a key is kept. */
-  chat: { choice: BrainChoice; claude: boolean; key: boolean; voice: boolean }
+  chat: { choice: BrainChoice; claude: boolean; key: boolean; voice: boolean; first?: FirstView }
+}
+
+/** Her speaking first (src/engine/initiative.ts), as the settings window shows it. */
+export interface FirstView {
+  on: boolean
+  perDay: number
+  /** How many times she spoke first today. */
+  today: number
+  focus: boolean
+  /** Why she is quiet right now, in plain words. */
+  why?: string
+  last?: { text: string; at: number }
 }
 
 export class PetBrain {
@@ -301,7 +313,7 @@ export class PetBrain {
       characters: this.someone() ? [{ cid, name: character.name, mode: 'overlay' }] : [],
       // No brain to talk to: the microphone is only ever held, and nothing answers it.
       config: {
-        mic: 'push-to-talk', bargeIn: false, focus: false, off: this.settings.off,
+        mic: 'push-to-talk', bargeIn: false, focus: this.chat?.initiative.focused ?? false, off: this.settings.off,
         ...(places === undefined ? {} : { places }),
         ...(tray === undefined ? {} : { tray }),
         ...(holdKey === undefined ? {} : { holdKey }),
@@ -387,6 +399,12 @@ export class PetBrain {
       case 'interrupt':
         this.chat?.interrupted(message.uid, message.seq, message.playedMs)
         break
+      case 'presence':
+        this.presence(message.state)
+        break
+      case 'focus.set':
+        this.chat?.initiative.setFocus(message.on ? 'span' : 'off')
+        break
       case 'talk.get': {
         const chat = this.ensureChat()
         if (chat !== undefined) client.send({ t: 'talk', ...chat.talkView() })
@@ -425,9 +443,10 @@ export class PetBrain {
 
   // ── time ────────────────────────────────────────────────────────────────
 
-  /** Every minute: good night when the quiet hours begin, and scenes that come up by chance. */
+  /** Every minute: good night when the quiet hours begin, scenes that come up by chance, and whether she says something first. */
   tick(): void {
     if (!this.someone() || this.settings.off) return
+    this.ensureChat()?.initiative.tick(new Date(this.now()))
     const at = new Date(this.now())
     const minute = at.getHours() * 60 + at.getMinutes()
     const today = dayOf(at)
@@ -539,7 +558,48 @@ export class PetBrain {
       intro: this.intro(),
       ...this.introName(),
       bodies: this.server?.bodies.length ?? 0,
-      chat: { choice: this.settings.brain, claude: findClaude() !== undefined, key: this.hasKey, voice: this.settings.voice },
+      chat: { choice: this.settings.brain, claude: findClaude() !== undefined, key: this.hasKey, voice: this.settings.voice, ...this.firstView() },
+    }
+  }
+
+  private firstView(): { first?: FirstView } {
+    const chat = this.ensureChat()
+    if (chat === undefined) return {}
+    const view = chat.initiative.view(new Date(this.now()))
+    return { first: { on: view.settings.on, perDay: view.settings.perDay, today: view.today, focus: view.focus.on, ...(view.why === undefined ? {} : { why: view.why }), ...(view.last === undefined ? {} : { last: view.last }) } }
+  }
+
+  /** Whether she speaks first, and at most how often a day. */
+  setFirst(change: { on?: boolean; perDay?: number }): void {
+    const chat = this.ensureChat()
+    if (chat === undefined) throw new Error('先选她用谁的脑子')
+    chat.initiative.setSettings(change)
+  }
+
+  /** Have her say something of her own now (the settings window's 试一下). */
+  async tryFirst(): Promise<string> {
+    const chat = this.ensureChat()
+    if (chat === undefined) throw new Error('先选她用谁的脑子')
+    return chat.initiative.tryNow()
+  }
+
+  /** Whether you are at the computer: she may speak first when you come back (with a brain), or greet you (without one). */
+  private lastPresence: 'active' | 'idle' | 'away' | undefined
+  private presence(state: 'active' | 'idle' | 'away'): void {
+    const before = this.lastPresence
+    this.lastPresence = state
+    const chat = this.ensureChat()
+    if (chat !== undefined) {
+      chat.initiative.report('desktop', state, this.now())
+      return
+    }
+    // No brain: back after being away, one of her written hellos (not more than every half hour).
+    if (before === 'away' && state === 'active' && this.someone() && !this.settings.off && !this.quietNow() && this.now() - this.helloAt >= HELLO_EVERY_MS) {
+      const line = this.pick(this.lines().hello)
+      if (line === undefined) return
+      this.helloAt = this.now()
+      this.bubble(line)
+      this.log({ event: 'hello', line, why: 'back' })
     }
   }
 
@@ -550,7 +610,7 @@ export class PetBrain {
     if (!this.someone() || this.settings.brain.kind === 'none') return undefined
     if (this.chat !== undefined) return this.chat
     const { cid, dir } = this.current()
-    this.chat = new PetChat({
+    const chat = new PetChat({
       home: this.paths.root, cid, dir,
       character: () => this.current().character,
       choice: this.settings.brain,
@@ -561,10 +621,14 @@ export class PetBrain {
       bodyPack: () => this.bodyPack,
       playAction: action => this.playAction(action),
       off: () => this.settings.off,
+      bodyHere: () => (this.server?.bodies.length ?? 0) > 0,
       log: entry => this.log(entry),
       ...(this.options.chatBrain === undefined ? {} : { brain: this.options.chatBrain }),
     })
-    return this.chat
+    // Her quiet hours are one setting: good night and speaking first keep the same ones.
+    chat.initiative.setSettings({ quietFrom: this.settings.quietFrom, quietTo: this.settings.quietTo })
+    this.chat = chat
+    return chat
   }
 
   /** A longer performance by the body (her play_action tool): done when the body says so. */
@@ -714,6 +778,7 @@ export class PetBrain {
 
   setQuiet(quietFrom: number, quietTo: number): void {
     this.saveSettings({ quietFrom, quietTo })
+    this.chat?.initiative.setSettings({ quietFrom, quietTo })
   }
 
   setIntro(change: { on?: boolean; when?: 'every' | 'daily' }): void {

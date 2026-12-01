@@ -8,7 +8,8 @@
  * remembers you (her memory and tools, as in DSH).
  *
  * Not yet: listening (speech recognition needs a model and a native module
- * the app does not ship), Ming and the paid voices, speaking first.
+ * the app does not ship), Ming and the paid voices. She speaks first with
+ * the same rules as in DSH (src/engine/initiative.ts).
  */
 
 import { join } from 'node:path'
@@ -21,6 +22,8 @@ import { DEFAULT_VOICE, serviceOf } from '../core/voices.ts'
 import { ApiKeyBrain, DEFAULT_BASE, DEFAULT_MODEL } from '../engine/brains/api-key.ts'
 import { ClaudeCodeBrain, findClaude } from '../engine/brains/claude-code.ts'
 import { Conversation } from '../engine/conversation.ts'
+import { Initiative } from '../engine/initiative.ts'
+import { initiativePrompt, parseOpening } from '../core/initiative.ts'
 import type { FrontBrain } from '../engine/front-brain.ts'
 import { herTools } from '../engine/her-tools.ts'
 import { FileMemory } from '../memory/store.ts'
@@ -67,6 +70,8 @@ export interface PetChatDeps {
   bodyPack: () => PackSummary | undefined
   playAction: (action: string) => Promise<{ ok: boolean; reason?: string }>
   off: () => boolean
+  /** A body is connected (she speaks first only to someone who can see her). */
+  bodyHere: () => boolean
   log: (entry: Record<string, unknown>) => void
   /** For tests: a brain to use instead of making one. */
   brain?: FrontBrain
@@ -75,6 +80,8 @@ export interface PetChatDeps {
 export class PetChat {
   readonly memory: FileMemory
   readonly conv: Conversation
+  /** Her speaking first (the same rules as in DSH: src/engine/initiative.ts). */
+  readonly initiative: Initiative
   private readonly deps: PetChatDeps
   private brain: FrontBrain | undefined
   private readonly speech: SpeechQueue
@@ -112,7 +119,7 @@ export class PetChat {
       broadcast,
       off: deps.off,
       log: deps.log,
-      heardYou: () => {},
+      heardYou: at => this.initiative.heardYou(at),
       warm: () => {},
       beforeTurn: async text => {
         this.lines = [...this.lines, { who: 'you' as const, text }].slice(-12)
@@ -137,6 +144,26 @@ export class PetChat {
       stuckAfterMs: STUCK_AFTER_MS,
       stuckText: '（我好像卡住了，没能开始回答。看看设置里的"和她聊天"？）',
       maxNotes: MAX_NOTES,
+    })
+    this.initiative = new Initiative({
+      file: join(deps.dir, 'initiative.json'),
+      dayOf: at => `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`,
+      ready: () => true,
+      bodyHere: deps.bodyHere,
+      off: deps.off,
+      busy: () => this.conv.busy(),
+      due: now => this.memory.due(now),
+      // One small call of its own (never the conversation), with her prompt and the day's context.
+      compose: async (moment, recent) => {
+        const brain = this.ensureBrain()
+        if (brain?.complete === undefined) return undefined
+        const lastTalk = this.lines.slice(-6).map(l => `${l.who === 'you' ? '对方' : '你'}：${l.text}`)
+        const answer = await brain.complete(`${this.prompt()}\n\n# 现在\n${this.context()}`, initiativePrompt(moment ?? { kind: 'company' }, recent, lastTalk), 600)
+        return parseOpening(answer)
+      },
+      speak: text => this.conv.sayOwnLine(text, `（备注：刚才是你主动对对方说的："${text}"。）`),
+      log: deps.log,
+      focusChanged: on => broadcast({ t: 'config', focus: on }),
     })
   }
 

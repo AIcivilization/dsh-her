@@ -237,3 +237,63 @@ test("真人桌宠 wears her design's colours: the skin's bar colours go to the 
     await brain.stop()
   }
 })
+
+test('真人桌宠 speaks first: her own line from a small call of its own, out loud; the settings window can turn it off and try it', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'her-pet-first-'))
+  const { Secrets } = await import('../src/voice/secrets.ts')
+  const asked: Array<{ system: string; user: string }> = []
+  const fake = {
+    say: async () => {},
+    note: async () => {},
+    interrupt: () => {},
+    sessionId: undefined,
+    complete: async (system: string, user: string) => { asked.push({ system, user }); return '「你回来啦，要不要喝口水？」' },
+    dispose: async () => {},
+  }
+  const brain = new PetBrain({ home, version: '0.9.0', preferredPort: 39500 + Math.floor(Math.random() * 400), random: () => 0, comeOutAfterMs: 20, chatBrain: fake, secrets: new Secrets(home, false) })
+  await brain.start()
+  try {
+    await brain.installDesign(brain.previewDesign(design()).token)
+    brain.setVoice(false)
+    // No brain chosen: nothing about speaking first.
+    assert.equal(brain.state().chat.first, undefined)
+    await brain.setBrain({ kind: 'claude-code' })
+    const her = await body(home)
+    await her.wait('welcome')
+    const first = brain.state().chat.first!
+    assert.equal(first.on, true)
+    assert.equal(first.today, 0)
+    assert.match(first.why!, /不知道你在不在/)
+    // The body says you are here.
+    her.say({ t: 'presence', state: 'active', fullscreen: false, locked: false })
+    await new Promise(r => setTimeout(r, 50))
+    assert.doesNotMatch(brain.state().chat.first!.why ?? '', /不知道你在不在/)
+
+    // 试一下: her line, without the quotes, out loud; her prompt is who she is.
+    assert.equal(await brain.tryFirst(), '你回来啦，要不要喝口水？')
+    const said = [(await her.wait('speak.seg')).text, (await her.wait('speak.seg')).text]
+    assert.equal(said.join(''), '你回来啦，要不要喝口水？')
+    assert.match(asked[0]!.system, /樱花糖/)
+    const after = brain.state().chat.first!
+    // A try does not use up her day.
+    assert.equal(after.today, 0)
+    assert.equal(after.last?.text, '你回来啦，要不要喝口水？')
+
+    // Her quiet hours are the pet's; turned off, she does not speak first.
+    brain.setQuiet(22 * 60, 7 * 60)
+    brain.setFirst({ on: false, perDay: 5 })
+    const off = brain.state().chat.first!
+    assert.equal(off.on, false)
+    assert.equal(off.perDay, 5)
+    const saved = JSON.parse(readFileSync(join(home, 'characters', brain.state().character!.cid, 'initiative.json'), 'utf8'))
+    assert.equal(saved.settings.quietFrom, 22 * 60)
+
+    // Focus from her tray menu.
+    her.say({ t: 'focus.set', on: true })
+    assert.equal((await her.wait('config')).focus, true)
+    assert.equal(brain.state().chat.first!.focus, true)
+    her.close()
+  } finally {
+    await brain.stop()
+  }
+})
