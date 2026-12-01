@@ -11,7 +11,7 @@
  * wrong place (inside a zip on Windows, before moving it to 应用程序 on macOS).
  */
 
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme } from 'electron'
 import { execFile } from 'node:child_process'
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -306,8 +306,10 @@ export class Standalone {
       return
     }
     const window = new BrowserWindow({
-      width: 460, height: 640, minWidth: 380, minHeight: 420, title: APP_NAME, show: false,
-      backgroundColor: '#f6f7f9', autoHideMenuBar: true, fullscreenable: false,
+      width: 880, height: 600, minWidth: 720, minHeight: 480, title: APP_NAME, show: false,
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#16171c' : '#f4f5f8', autoHideMenuBar: true, fullscreenable: false,
+      // On a Mac the page runs up under the title bar: the buttons sit over her column, as in the system's own settings.
+      ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 18, y: 18 } } : {}),
       webPreferences: { preload: join(__dirname, 'preload-settings.cjs'), contextIsolation: true, sandbox: false },
     })
     this.window = window

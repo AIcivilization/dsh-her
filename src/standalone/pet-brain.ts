@@ -126,6 +126,8 @@ export interface PetState {
   bodies: number
   /** Talking with her: the brain chosen, whether Claude Code is on this computer, whether a key is kept. */
   chat: { choice: BrainChoice; claude: boolean; key: boolean; voice: boolean; first?: FirstView }
+  /** Her design's colours (the settings window wears them too); null: the app's own. */
+  colors: BarColors | null
 }
 
 /** Her speaking first (src/engine/initiative.ts), as the settings window shows it. */
@@ -559,6 +561,7 @@ export class PetBrain {
       ...this.introName(),
       bodies: this.server?.bodies.length ?? 0,
       chat: { choice: this.settings.brain, claude: findClaude() !== undefined, key: this.hasKey, voice: this.settings.voice, ...this.firstView() },
+      colors: this.colors(),
     }
   }
 
