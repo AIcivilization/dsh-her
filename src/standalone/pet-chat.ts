@@ -7,9 +7,9 @@
  * when the Edge voice is there, out loud; she can be cut off, and she
  * remembers you (her memory and tools, as in DSH).
  *
- * Not yet: listening (speech recognition needs a model and a native module
- * the app does not ship), Ming and the paid voices. She speaks first with
- * the same rules as in DSH (src/engine/initiative.ts).
+ * She hears you once listening is set up (pet-listen.ts), and speaks first
+ * with the same rules as in DSH (src/engine/initiative.ts). Not yet: Ming
+ * and the paid voices.
  */
 
 import { join } from 'node:path'
@@ -72,6 +72,8 @@ export interface PetChatDeps {
   off: () => boolean
   /** A body is connected (she speaks first only to someone who can see her). */
   bodyHere: () => boolean
+  /** She can hear you (pet-listen.ts): her talk bar shows the hold-to-talk button. */
+  listening: () => boolean
   log: (entry: Record<string, unknown>) => void
   /** For tests: a brain to use instead of making one. */
   brain?: FrontBrain
@@ -221,10 +223,10 @@ export class PetChat {
     return this.brain
   }
 
-  /** You typed something. */
-  hear(text: string): void {
+  /** You typed or said something. */
+  hear(text: string, via: 'text' | 'voice' = 'text'): void {
     const clean = text.trim().slice(0, 2000)
-    if (clean !== '') this.conv.hear(clean, 'text')
+    if (clean !== '') this.conv.hear(clean, via)
   }
 
   interrupted(uid: string, seq: number, playedMs: number): void {
@@ -238,10 +240,10 @@ export class PetChat {
 
   talkView() {
     const c = this.deps.character()
-    return { name: c.name, lines: this.lines.slice(-6), segments: [], simple: true }
+    return { name: c.name, lines: this.lines.slice(-6), segments: [], simple: true, ...(this.deps.listening() ? { mic: true } : {}) }
   }
 
-  private broadcastTalk(): void {
+  broadcastTalk(): void {
     this.deps.broadcast({ t: 'talk', ...this.talkView() })
   }
 

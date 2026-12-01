@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import WebSocket from 'ws'
 import { makeZip } from '../src/core/zip.ts'
-import { PROTOCOL_VERSION, type BodyMessage, type BrainMessage, type Hello } from '../src/protocol/index.ts'
+import { encodeAudioFrame, PROTOCOL_VERSION, type BodyMessage, type BrainMessage, type Hello } from '../src/protocol/index.ts'
 import { cleanPet, PetBrain } from '../src/standalone/pet-brain.ts'
 
 const bytes = (text: string) => new TextEncoder().encode(text)
@@ -51,7 +51,12 @@ async function body(home: string) {
     return inbox.splice(0)
   }
   const say = (message: BodyMessage) => socket.send(JSON.stringify(message))
-  return { wait, quiet, say, close: () => socket.close() }
+  /** Audio first (a binary frame), then the message naming its stream. */
+  const sayWithAudio = (message: BodyMessage, stream: number, audio: Uint8Array) => {
+    socket.send(encodeAudioFrame(stream, audio))
+    say(message)
+  }
+  return { wait, quiet, say, sayWithAudio, close: () => socket.close() }
 }
 
 test('settings that cannot be are put right', () => {
@@ -176,7 +181,7 @@ test('真人桌宠 talking: no brain says how to get one; with one, what you typ
     const her = await body(home)
     await her.wait('welcome')
     her.say({ t: 'user.text', text: '在吗' })
-    assert.match((await her.wait('bubble')).text, /和她聊天/)
+    assert.match((await her.wait("bubble")).text, /设置 → 聊天/)
     assert.equal(brain.state().chat.choice.kind, 'none')
 
     await brain.setBrain({ kind: 'claude-code' })
@@ -292,6 +297,51 @@ test('真人桌宠 speaks first: her own line from a small call of its own, out 
     her.say({ t: 'focus.set', on: true })
     assert.equal((await her.wait('config')).focus, true)
     assert.equal(brain.state().chat.first!.focus, true)
+    her.close()
+  } finally {
+    await brain.stop()
+  }
+})
+
+test('真人桌宠 hears you: held to talk, into words, then like what you typed; before listening is set up she says where to turn it on', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'her-pet-hear-'))
+  const { Secrets } = await import('../src/voice/secrets.ts')
+  const told: string[] = []
+  const fake = { say: async (text: string, via: string) => { told.push(`${via} ${text}`) }, note: async () => {}, interrupt: () => {}, sessionId: undefined, dispose: async () => {} }
+  let ready = false
+  const got: Array<{ bytes: number; rate: number }> = []
+  const listen = {
+    get ready() { return ready },
+    state: () => (ready ? { state: 'ready', bytes: 1 } : { state: 'absent', bytes: 1 }),
+    start: async () => {},
+    stop: () => {},
+    recognize: async (pcm: Uint8Array, rate: number) => { got.push({ bytes: pcm.byteLength, rate }); return { text: '你在干嘛', ms: 5 } },
+  }
+  const brain = new PetBrain({ home, version: '0.9.0', preferredPort: 39500 + Math.floor(Math.random() * 400), comeOutAfterMs: 20, chatBrain: fake, secrets: new Secrets(home, false), listen: listen as never })
+  await brain.start()
+  try {
+    await brain.installDesign(brain.previewDesign(design()).token)
+    brain.setVoice(false)
+    await brain.setBrain({ kind: 'claude-code' })
+    const her = await body(home)
+    await her.wait('welcome')
+    const utterance = { t: 'user.utterance', uttId: 'u1', format: 'pcm16@16k', durationMs: 500, stream: 7 } as const
+    her.sayWithAudio(utterance, 7, new Uint8Array(32000))
+    assert.equal((await her.wait('heard')).text, '')
+    assert.match((await her.wait('bubble')).text, /设置 → 聊天里打开"听你说话"/)
+    assert.equal(brain.state().listen.state, 'absent')
+    // Her talk bar has no button to hold yet.
+    her.say({ t: 'talk.get' })
+    assert.equal((await her.wait('talk')).mic, undefined)
+
+    ready = true
+    her.say({ t: 'talk.get' })
+    assert.equal((await her.wait('talk')).mic, true)
+    her.sayWithAudio({ ...utterance, uttId: 'u2', stream: 8 }, 8, new Uint8Array(32000))
+    assert.equal((await her.wait('heard')).text, '你在干嘛')
+    await new Promise(r => setTimeout(r, 50))
+    assert.deepEqual(got, [{ bytes: 32000, rate: 16000 }])
+    assert.deepEqual(told, ['voice 你在干嘛'])
     her.close()
   } finally {
     await brain.stop()

@@ -89,8 +89,9 @@ export async function fetchModel(
   rmSync(staging, { recursive: true, force: true })
   mkdirSync(staging, { recursive: true })
   try {
-    // bsdtar ships with macOS and Windows 10+, and reads bzip2 itself.
-    await promisify(execFile)(systemTar(), ['-xjf', partial, '-C', staging])
+    // bsdtar ships with macOS and Windows 10+, and reads bzip2 itself. Names relative to the models folder:
+    // Windows' tar.exe cannot take a path with Chinese in it (a user name, 真人桌宠's folder).
+    await promisify(execFile)(systemTar(), ['-xjf', `${spec.name}.download`, '-C', `${spec.name}.unpack`], { cwd: modelsDir })
     renameSync(join(staging, spec.name), modelPath(modelsDir, spec))
   } finally {
     rmSync(staging, { recursive: true, force: true })

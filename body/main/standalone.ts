@@ -57,6 +57,8 @@ export interface BodyHooks {
   changed(): void
   /** Open her talk bar. */
   talk(): void
+  /** Holding right Option / Alt anywhere to talk (a keyboard hook, asks for 辅助功能 on a Mac). */
+  setHoldKey(on: boolean): void
 }
 
 /** What the settings window shows. */
@@ -94,6 +96,8 @@ export interface PetChange {
   /** She speaks first (on), at most this many times a day. */
   firstOn?: boolean
   firstPerDay?: number
+  /** Hold right Option / Alt anywhere to talk. */
+  holdKey?: boolean
   /** She takes on work (agent-autoloop); and which one, when the user was asked. */
   loop?: boolean
   loopUse?: 'own' | 'bundled'
@@ -116,7 +120,15 @@ export class Standalone {
 
   constructor(home: string, hooks: BodyHooks) {
     this.hooks = hooks
-    this.brain = new PetBrain({ home, version: app.getVersion(), log: entry => console.log(JSON.stringify(entry)) })
+    this.brain = new PetBrain({
+      home, version: app.getVersion(), log: entry => console.log(JSON.stringify(entry)),
+      // Listening's own process, bundled beside main.cjs (body/scripts/build.mjs).
+      listenWorker: join(__dirname, 'asr-worker.cjs'),
+      changed: () => {
+        this.refresh()
+        this.hooks.changed()
+      },
+    })
     this.updates = new PlayerUpdates({ home, version: app.getVersion() })
     // Ours runs in this program's own Node (Electron as Node); its code is in the app, or in body/vendor while developing.
     this.loop = new Autoloop({
@@ -161,6 +173,9 @@ export class Standalone {
     ipcMain.handle('pet:update-back', () => answer(() => goBack(this.updates))())
     // Her API key: from the settings window straight to where keys are kept (never into a file of hers or a log).
     ipcMain.handle('pet:key', (_event, key: string) => answer(() => this.brain.setKey(typeof key === 'string' ? key : ''))())
+    // The download takes minutes: it goes on by itself, and the window follows it (changed → refresh).
+    ipcMain.handle('pet:listen-install', () => answer(() => { void this.brain.installListen().catch(() => undefined) })())
+    ipcMain.handle('pet:listen-remove', () => answer(() => this.brain.removeListen())())
     ipcMain.handle('pet:first-try', () => answer(() => this.brain.tryFirst())())
     ipcMain.on('pet:talk', () => this.hooks.talk())
     ipcMain.on('pet:quit', () => app.quit())
@@ -255,6 +270,7 @@ export class Standalone {
     if (change.autoUpdate !== undefined) this.updates.setAuto(change.autoUpdate)
     if (change.brain !== undefined) await this.brain.setBrain(change.brain)
     if (change.voice !== undefined) this.brain.setVoice(change.voice)
+    if (change.holdKey !== undefined) this.hooks.setHoldKey(change.holdKey)
     if (change.firstOn !== undefined || change.firstPerDay !== undefined) this.brain.setFirst({ ...(change.firstOn === undefined ? {} : { on: change.firstOn }), ...(change.firstPerDay === undefined ? {} : { perDay: change.firstPerDay }) })
     if (change.loop !== undefined) {
       this.brain.setLoop(change.loop)

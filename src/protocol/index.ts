@@ -175,6 +175,8 @@ export interface TalkView {
   size?: string
   /** One conversation and nothing to open elsewhere, and no listening (真人桌宠): the bar shows only the lines and the box. */
   simple?: boolean
+  /** The bar shows the hold-to-talk button even when simple (真人桌宠 once listening is set up). */
+  mic?: boolean
 }
 
 export type BrainMessage =

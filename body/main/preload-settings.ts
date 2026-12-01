@@ -23,6 +23,9 @@ export interface PetBridge {
   setKey(key: string): Promise<PetView>
   /** Have her say something of her own now. */
   tryFirst(): Promise<PetView>
+  /** Download what listening needs (it goes on after this answers), or take it away again. */
+  installListen(): Promise<PetView>
+  removeListen(): Promise<PetView>
   /** Open her talk bar. */
   talk(): void
   quit(): void
@@ -44,6 +47,8 @@ const bridge: PetBridge = {
   goBack: () => ipcRenderer.invoke('pet:update-back'),
   setKey: key => ipcRenderer.invoke('pet:key', key),
   tryFirst: () => ipcRenderer.invoke('pet:first-try'),
+  installListen: () => ipcRenderer.invoke('pet:listen-install'),
+  removeListen: () => ipcRenderer.invoke('pet:listen-remove'),
   talk: () => ipcRenderer.send('pet:talk'),
   quit: () => ipcRenderer.send('pet:quit'),
   onChanged: listener => { ipcRenderer.on('pet:changed', () => listener()) },

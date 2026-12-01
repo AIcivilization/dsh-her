@@ -11,6 +11,8 @@ import { join } from 'node:path'
 export interface WorkerInit {
   asrDir: string
   threads: number
+  /** Where sherpa-onnx-node is, when it is not beside this file (真人桌宠 downloads it: src/standalone/pet-listen.ts). */
+  sherpa?: string
 }
 
 export type WorkerRequest =
@@ -30,13 +32,15 @@ interface Recognizer {
   decodeAsync(stream: unknown): Promise<{ text: string; lang?: string }>
 }
 
-const require = createRequire(import.meta.url)
 let sherpa: Sherpa | undefined
 let recognizer: Recognizer | undefined
 
 async function init(options: WorkerInit): Promise<{ loadMs: number }> {
   const started = Date.now()
-  sherpa ??= require('sherpa-onnx-node') as Sherpa
+  // Bundled into the body (CommonJS) there is no import.meta: the package is always named by its folder there.
+  sherpa ??= (options.sherpa !== undefined
+    ? createRequire(join(options.sherpa, 'package.json'))(options.sherpa)
+    : createRequire(import.meta.url)('sherpa-onnx-node')) as Sherpa
   recognizer = await sherpa.OfflineRecognizer.createAsync({
     featConfig: { sampleRate: 16000, featureDim: 80 },
     modelConfig: {

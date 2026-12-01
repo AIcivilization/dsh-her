@@ -44,6 +44,7 @@ import { findClaude } from '../engine/brains/claude-code.ts'
 import type { FrontBrain } from '../engine/front-brain.ts'
 import { Secrets } from '../voice/secrets.ts'
 import { API_KEY_NAME, cleanBrainChoice, PetChat, type BrainChoice } from './pet-chat.ts'
+import { PetListen, type ListenState } from './pet-listen.ts'
 
 /** The id the list of characters is built around when nobody has come in yet. */
 const NOBODY = 'nobody'
@@ -107,6 +108,12 @@ export interface PetBrainOptions {
   chatBrain?: FrontBrain
   /** Where her API key is kept (the keychain on a Mac); tests give a folder. */
   secrets?: Secrets
+  /** The recognizer's process file (the body's dist/asr-worker.cjs); src/voice/worker.ts when not given. */
+  listenWorker?: string
+  /** Something the settings window shows changed by itself (listening downloading, ready). */
+  changed?: () => void
+  /** For tests: listening without downloading anything. */
+  listen?: PetListen
 }
 
 /** What the small settings window shows. */
@@ -126,6 +133,8 @@ export interface PetState {
   bodies: number
   /** Talking with her: the brain chosen, whether Claude Code is on this computer, whether a key is kept. */
   chat: { choice: BrainChoice; claude: boolean; key: boolean; voice: boolean; first?: FirstView }
+  /** Hearing you: downloaded or not, how far, ready. */
+  listen: ListenState
   /** Her design's colours (the settings window wears them too); null: the app's own. */
   colors: BarColors | null
 }
@@ -168,6 +177,7 @@ export class PetBrain {
   private chat: PetChat | undefined
   private readonly secrets: Secrets
   private hasKey = false
+  readonly listen: PetListen
   /** Performances asked of the body, waiting for it to say they are done. */
   private readonly pendingActs = new Map<string, (result: { ok: boolean; reason?: string }) => void>()
 
@@ -193,6 +203,16 @@ export class PetBrain {
       pixels: this.pixels,
       // Nothing here looks at materials against the spec: that is the designer's page in dsh-her.
       examine: () => {},
+    })
+    this.listen = options.listen ?? new PetListen({
+      dir: join(this.paths.root, 'listen'),
+      ...(options.listenWorker === undefined ? {} : { worker: options.listenWorker }),
+      changed: () => {
+        // Ready: her talk bar shows the button to hold.
+        this.chat?.broadcastTalk()
+        this.options.changed?.()
+      },
+      log: entry => this.log(entry),
     })
   }
 
@@ -369,7 +389,39 @@ export class PetBrain {
     this.log({ event: 'hello', line })
   }
 
-  private onMessage(client: BodyClient, message: BodyMessage): void {
+  /** What you said while holding to talk: into words, then like what you type. */
+  private heard(uttId: string, format: string, audio: Uint8Array | undefined): void {
+    if (!this.someone()) return
+    const cid = this.current().cid
+    if (!this.listen.ready) {
+      this.broadcast({ t: 'heard', cid, uttId, text: '' })
+      const s = this.listen.state()
+      this.bubble(s.state === 'downloading' ? '（还在下载听写用的东西，下好了就能听见你了。）'
+        : s.state === 'loading' ? '（马上就能听见了，再说一次？）'
+          : s.state === 'unsupported' ? '（这台电脑上我还听不见，打字和我说吧。）'
+            : '（要听见你说话，先在设置 → 聊天里打开"听你说话"。）')
+      return
+    }
+    if (audio === undefined) {
+      this.broadcast({ t: 'heard', cid, uttId, text: '' })
+      return
+    }
+    const rate = Number(/@(\d+)k/.exec(format)?.[1] ?? 16) * 1000
+    this.listen.recognize(audio, rate).then(({ text, ms }) => {
+      this.log({ event: 'heard', chars: [...text].length, asrMs: ms })
+      this.broadcast({ t: 'heard', cid, uttId, text })
+      if (text.trim() === '') return
+      if (this.answerTyped(text)) return
+      const chat = this.ensureChat()
+      if (chat !== undefined) chat.hear(text, 'voice')
+      else this.bubble('（听见了，可我还不会聊天：在设置 → 聊天里给我接一个大脑。）')
+    }, (error: Error) => {
+      this.broadcast({ t: 'heard', cid, uttId, text: '' })
+      this.bubble(`（我没听清：${error.message}）`)
+    })
+  }
+
+  private onMessage(client: BodyClient, message: BodyMessage, audio?: Uint8Array): void {
     switch (message.t) {
       case 'touch':
         this.touched(message)
@@ -392,11 +444,11 @@ export class PetBrain {
         const chat = this.ensureChat()
         if (chat !== undefined) chat.hear(message.text)
         // No brain chosen: say so rather than seem broken.
-        else if (this.someone()) this.bubble('（我现在还不会聊天：在设置里的"和她聊天"选一个。）')
+        else if (this.someone()) this.bubble('（我现在还不会聊天：在设置 → 聊天里给我接一个大脑。）')
         break
       }
       case 'user.utterance':
-        if (this.someone()) this.bubble(this.ensureChat() === undefined ? '（我现在还不会聊天。）' : '（我还听不见，打字和我说吧。）')
+        this.heard(message.uttId, message.format, audio)
         break
       case 'interrupt':
         this.chat?.interrupted(message.uid, message.seq, message.playedMs)
@@ -500,7 +552,8 @@ export class PetBrain {
       discoveryFile: this.paths.discovery,
       ...(this.options.preferredPort === undefined ? {} : { preferredPort: this.options.preferredPort }),
       welcome: client => this.welcome(client),
-      message: (client, message) => this.onMessage(client, message),
+      message: (client, message, audio) => this.onMessage(client, message, audio),
+      logger: { info: () => {}, warn: text => this.log({ event: 'body-message', error: text }) },
     })
     // Pictures of her 编排 become clips here (ffmpeg, it can take a while): done before a body is let in.
     try {
@@ -515,10 +568,28 @@ export class PetBrain {
     this.timer = setInterval(() => this.tick(), TICK_MS)
     this.timer.unref()
     this.log({ event: 'start', url: discovery.url, someone: this.someone() })
+    // Listening downloaded before: loaded in the background (once; it stays across a change of who she is).
+    void this.listen.start()
     return discovery
   }
 
+  /** Quit: everything, listening's process too. */
   async stop(): Promise<void> {
+    await this.stopServing()
+    this.listen.stop()
+  }
+
+  /** Download what listening needs (about 170 MB), after you agreed in the settings window. */
+  async installListen(): Promise<void> {
+    await this.listen.install()
+  }
+
+  removeListen(): void {
+    this.listen.remove()
+    this.chat?.broadcastTalk()
+  }
+
+  private async stopServing(): Promise<void> {
     clearInterval(this.timer)
     this.timer = undefined
     const chat = this.chat
@@ -539,7 +610,7 @@ export class PetBrain {
     this.chosenUntil = 0
     this.helloAt = 0
     this.tracker = new TouchTracker()
-    await this.stop()
+    await this.stopServing()
     await this.start()
   }
 
@@ -561,6 +632,7 @@ export class PetBrain {
       ...this.introName(),
       bodies: this.server?.bodies.length ?? 0,
       chat: { choice: this.settings.brain, claude: findClaude() !== undefined, key: this.hasKey, voice: this.settings.voice, ...this.firstView() },
+      listen: this.listen.state(),
       colors: this.colors(),
     }
   }
@@ -625,6 +697,7 @@ export class PetBrain {
       playAction: action => this.playAction(action),
       off: () => this.settings.off,
       bodyHere: () => (this.server?.bodies.length ?? 0) > 0,
+      listening: () => this.listen.ready,
       log: entry => this.log(entry),
       ...(this.options.chatBrain === undefined ? {} : { brain: this.options.chatBrain }),
     })

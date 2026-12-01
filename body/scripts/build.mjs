@@ -16,6 +16,9 @@ await Promise.all([
   // 真人桌宠's settings window (main/standalone.ts).
   build({ ...common, entryPoints: ['main/preload-settings.ts'], outfile: 'dist/preload-settings.cjs', platform: 'node', format: 'cjs', external: ['electron'] }),
   build({ ...common, entryPoints: ['renderer/settings-page.ts'], outfile: 'dist/settings.js', platform: 'browser', format: 'iife' }),
+  // Listening in 真人桌宠: the recognizer's own process (src/voice/worker.ts); sherpa-onnx is downloaded, never bundled.
+  // (Its import.meta is only for running from the repository; the body always names sherpa's folder.)
+  build({ ...common, entryPoints: ['../src/voice/worker.ts'], outfile: 'dist/asr-worker.cjs', platform: 'node', format: 'cjs', logOverride: { 'empty-import-meta': 'silent' } }),
 ])
 copyFileSync('renderer/index.html', 'dist/index.html')
 copyFileSync('renderer/bar.html', 'dist/bar.html')

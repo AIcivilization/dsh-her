@@ -172,7 +172,7 @@ export class TalkBar {
     })
     // Holding the key works anywhere in the bar; letting go anywhere ends it.
     this.element.addEventListener('keydown', event => {
-      if (event.code === HOLD_KEY && !event.repeat && host.hold !== undefined) {
+      if (event.code === HOLD_KEY && !event.repeat && host.hold !== undefined && (this.view?.simple !== true || this.view.mic === true)) {
         event.preventDefault()
         this.setHolding(true)
       }
@@ -309,7 +309,7 @@ export class TalkBar {
     this.draw()
     // 真人桌宠: no other conversations, nothing in DSH to open, nothing to hold to talk yet.
     this.foot.style.display = view.simple === true ? 'none' : ''
-    if (this.mic !== undefined) this.mic.style.display = view.simple === true ? 'none' : ''
+    if (this.mic !== undefined) this.mic.style.display = view.simple === true && view.mic !== true ? 'none' : ''
     this.where.textContent = `${view.segment?.title ?? '还没有对话'}${view.size === undefined ? '' : ` · ${view.size}`}`
     const doc = this.element.ownerDocument
     const placeholder = doc.createElement('option')

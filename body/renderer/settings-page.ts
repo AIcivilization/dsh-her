@@ -58,6 +58,7 @@ const page = document.getElementById('page')!
 const isMac = navigator.platform.startsWith('Mac')
 if (isMac) document.documentElement.classList.add('mac')
 const talkKey = isMac ? '⌃⌥↩' : 'Ctrl+Alt+Enter'
+const holdName = isMac ? '右边的 Option' : '右边的 Alt'
 let busy = false
 let last: PetView | undefined
 
@@ -327,13 +328,48 @@ function chatTab(view: PetView): Child[] {
     )))
   }
   if (choice.kind !== 'none') {
+    const hears = view.listen.state === 'ready'
     out.push(...section('说话', card(
       row('她出声', '微软 Edge 的声音，要联网；第一次用时会自己装一个小工具，装好之前她只出字', toggle(chat.voice, on => void ask(() => window.pet.set({ voice: on })))),
-      row('和她说话', `按 ${talkKey}，或双击她。这一版只能打字，还听不见`, button('打开对话条', () => window.pet.talk(), 'main')),
+      ...listenRows(view),
+      row('和她说话', `按 ${talkKey}，或双击她，打开对话条。${hears ? `打字，或按住麦克风（对话条里也可以按住${holdName}）说话` : '现在只能打字'}`, button('打开对话条', () => window.pet.talk(), 'main')),
     )))
     out.push(h('p', { class: 'note' }, '她每说一句都算在你的 Claude 或 API 账号上。各家更建议经常自动用的场合用 API key；个人订阅的额度主要是给人自己用的。'))
   }
   return out
+}
+
+/**
+ * Hearing you (src/standalone/pet-listen.ts): nothing is downloaded until you
+ * say so here; then how far it is, and the way to take it away again.
+ */
+function listenRows(view: PetView): HTMLElement[] {
+  const l = view.listen
+  const size = megabytes(l.bytes)
+  const what = '在这台电脑上把你的话变成字，声音不上传'
+  switch (l.state) {
+    case 'unsupported':
+      return [row('听你说话', '这台电脑的系统还没有识别程序，先打字吧')]
+    case 'absent':
+      return [row('听你说话', `${what}。第一次要下载识别程序和模型，大约 ${size}`, button(`下载（${size}）`, () => {
+        if (confirm(`下载听写用的识别程序和模型？\n大约 ${size}，下载期间可以接着用。之后都在这台电脑上识别，不上传你的声音。`)) void ask(() => window.pet.installListen())
+      }, 'main'))]
+    case 'downloading': {
+      const share = l.total === 0 ? 0 : Math.round((l.done / l.total) * 100)
+      return [row('听你说话', h('span', {}, `正在下载 ${megabytes(l.done)} / ${megabytes(l.total)}`, h('progress', { max: 100, value: share, style: 'display:block;width:100%;margin-top:6px;accent-color:var(--accent)' })), undefined)]
+    }
+    case 'loading':
+      return [row('听你说话', '下好了，正在准备…')]
+    case 'failed':
+      return [row(h('span', { class: 'bad' }, '听你说话：没成'), l.error, button('再试一次', () => void ask(() => window.pet.installListen())))]
+    case 'ready':
+      return [
+        row(h('span', { class: 'status ok' }, '听你说话：能听见了'), `${what}。在对话条里按住麦克风说，松开发出去`,
+          h('button', { class: 'link danger', onclick: () => { if (confirm(`删掉听写用的识别程序和模型？\n省下大约 ${size}，以后要用再下载。`)) void ask(() => window.pet.removeListen()) } }, '删掉')),
+        row(`任何程序里按住${holdName}说话`, isMac ? '不用先打开对话条。第一次打开时，Mac 会让你在"系统设置 → 隐私与安全性 → 辅助功能"里允许「真人桌宠」' : '不用先打开对话条',
+          toggle(view.settings.holdKey === true, on => void ask(() => window.pet.set({ holdKey: on })))),
+      ]
+  }
 }
 
 function daysTab(view: PetView): Child[] {

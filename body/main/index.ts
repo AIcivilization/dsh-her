@@ -683,6 +683,7 @@ function petMenu(): Electron.MenuItemConstructorOptions[] {
     ...asks,
     ...(view.chat.choice.kind === 'none' && view.cards.length === 0 ? [] : [{ label: `和她说话（${process.platform === 'darwin' ? '⌃⌥↩' : 'Ctrl+Alt+Enter'}）`, click: () => openBar() }]),
     { label: '关掉她', click: () => setOff(true, true) },
+    ...(view.listen.state !== 'ready' ? [] : [{ label: `任何程序里按住${HOLD_KEY_NAME}说话`, type: 'checkbox' as const, checked: settings.holdKey === true, click: (item: Electron.MenuItem) => setHoldKey(item.checked) }]),
     ...(view.chat.choice.kind === 'none' ? [] : [{ label: '专注一会儿（2 小时不主动说话）', type: 'checkbox' as const, checked: focus, click: (item: Electron.MenuItem) => { link?.send({ t: 'focus.set', on: item.checked }) } }]),
     ...(look === undefined ? [] : [sceneMenu(look)]),
     { type: 'separator' },
@@ -861,7 +862,7 @@ function startHoldHook(): void {
   // macOS lets a program see keys pressed in other programs only once it is allowed (辅助功能).
   if (process.platform === 'darwin' && !systemPreferences.isTrustedAccessibilityClient(false)) {
     systemPreferences.isTrustedAccessibilityClient(true)
-    toPage('brain', { t: 'bubble', cid: '', text: `（在"系统设置 → 隐私与安全性 → 辅助功能"里打开 dsh-her，就能在任何程序里按住${HOLD_KEY_NAME}说话。我只听这一个键。）`, ttlMs: 15_000 })
+    toPage('brain', { t: 'bubble', cid: '', text: `（在"系统设置 → 隐私与安全性 → 辅助功能"里打开${pet === undefined ? ' dsh-her' : '「真人桌宠」'}，就能在任何程序里按住${HOLD_KEY_NAME}说话。我只听这一个键。）`, ttlMs: 15_000 })
     clearInterval(trustTimer)
     let tries = 0
     trustTimer = setInterval(() => {
@@ -1045,6 +1046,7 @@ if (!app.requestSingleInstanceLock()) {
         setPetScale: next => setPetScale(next, true),
         changed: () => refreshTray(),
         talk: () => openBar(),
+        setHoldKey: on => setHoldKey(on),
       })
       await pet.start()
       nobody = pet.view().empty

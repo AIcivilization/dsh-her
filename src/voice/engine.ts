@@ -28,10 +28,10 @@ function nativeLibDir(): string | undefined {
   }
 }
 
-function childEnv(): NodeJS.ProcessEnv {
+function childEnv(libDir?: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env }
   if (process.versions.electron !== undefined) env.ELECTRON_RUN_AS_NODE = '1'
-  const lib = nativeLibDir()
+  const lib = libDir ?? nativeLibDir()
   if (lib !== undefined) {
     const key = process.platform === 'darwin' ? 'DYLD_LIBRARY_PATH' : process.platform === 'win32' ? 'PATH' : 'LD_LIBRARY_PATH'
     const sep = process.platform === 'win32' ? ';' : ':'
@@ -46,9 +46,12 @@ export class LocalVoice {
   private readonly pending = new Map<number, Pending>()
   private ready: Promise<{ loadMs: number }> | undefined
   private readonly init: WorkerInit
+  private readonly where: { worker?: string; libDir?: string }
 
-  constructor(init: WorkerInit) {
+  /** `worker`: the child's file when it is not beside this one (the body bundles it as asr-worker.cjs); `libDir`: sherpa's native libraries. */
+  constructor(init: WorkerInit, where: { worker?: string; libDir?: string } = {}) {
     this.init = init
+    this.where = where
   }
 
   /** Load the models (once); resolves with how long loading took. */
@@ -74,9 +77,8 @@ export class LocalVoice {
   }
 
   private spawn(): ChildProcess {
-    const here = fileURLToPath(import.meta.url)
-    const worker = here.replace(/engine\.(ts|js)$/, 'worker.$1')
-    const child = fork(worker, [], { env: childEnv(), serialization: 'advanced', stdio: ['ignore', 'inherit', 'inherit', 'ipc'] })
+    const worker = this.where.worker ?? fileURLToPath(import.meta.url).replace(/engine\.(ts|js)$/, 'worker.$1')
+    const child = fork(worker, [], { env: childEnv(this.where.libDir), serialization: 'advanced', stdio: ['ignore', 'inherit', 'inherit', 'ipc'] })
     child.on('message', (reply: WorkerReply) => {
       const waiter = this.pending.get(reply.id)
       if (waiter === undefined) return
