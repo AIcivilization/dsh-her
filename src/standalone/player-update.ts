@@ -1,7 +1,7 @@
 /**
  * 真人桌宠 keeping itself up to date (docs/独立安装包设计.md, decision 6;
- * docs/实施计划.md step 6): once a day it reads `player-latest.json` from our
- * GitHub release (a small file; nothing about the user is sent); a newer
+ * docs/实施计划.md step 6): once a day it reads `player-latest.json` from its
+ * own GitHub release (a small file; nothing about the user is sent); a newer
  * version is offered in the tray; only a click downloads it, and only a file
  * whose size and SHA-256 match goes in. The version before stays, to go back to.
  *
@@ -25,8 +25,22 @@ const run = promisify(execFile)
 
 export const PLAYER_MANIFEST = 'player-latest.json'
 export const PLAYER_FORMAT = 'dsh-her-player@1'
-/** Our latest release: GitHub sends this address to the newest one's files. */
-export const RELEASE_BASE = 'https://github.com/AIcivilization/dsh-her/releases/latest/download/'
+/**
+ * 真人桌宠 is released apart from dsh-her (docs/开发.md, 发布): each version
+ * in a release of its own tagged `pet-v<version>` (its zips), and the release
+ * `pet-latest` holding only `player-latest.json`, replaced at each version.
+ * So a dsh-her release never hides it, and GitHub's "latest" is never asked.
+ */
+export const RELEASES = 'https://github.com/AIcivilization/dsh-her/releases/download/'
+export const PET_TAG = 'pet-v'
+export const PET_LATEST_TAG = 'pet-latest'
+/** Where player-latest.json is. */
+export const RELEASE_BASE = `${RELEASES}${PET_LATEST_TAG}/`
+
+/** A version's file: in that version's own release, or beside the manifest when trying an update on this computer. */
+export function assetUrl(base: string, version: string, file: string): string {
+  return base === RELEASE_BASE ? `${RELEASES}${PET_TAG}${version}/${file}` : `${base}${file}`
+}
 /** How often she looks for a new version, and how soon after starting. */
 export const CHECK_EVERY_MS = 24 * 3_600_000
 export const FIRST_CHECK_AFTER_MS = 60_000
@@ -198,7 +212,7 @@ export class PlayerUpdates {
       mkdirSync(this.dir, { recursive: true })
       const zip = join(this.dir, available.file)
       this.progress = { done: 0, total: available.size }
-      await downloadChecked(`${this.base}${available.file}`, available, zip, (done, total) => {
+      await downloadChecked(assetUrl(this.base, available.version, available.file), available, zip, (done, total) => {
         this.progress = { done, total }
         onProgress()
       })

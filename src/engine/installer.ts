@@ -19,7 +19,7 @@ import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { appendToZip } from '../core/zip-append.ts'
 import { httpFetch, NetError } from '../net.ts'
-import { PLAYER_MANIFEST, RELEASE_BASE, validatePlayerManifest, type PlayerAsset, type PlayerManifest } from '../standalone/player-update.ts'
+import { assetUrl, PLAYER_MANIFEST, RELEASE_BASE, validatePlayerManifest, type PlayerAsset, type PlayerManifest } from '../standalone/player-update.ts'
 import { downloadChecked } from './body-install.ts'
 
 /** The two computers there is a 真人桌宠 for. */
@@ -125,7 +125,7 @@ export class Installers {
         const player = join(dir, asset.file)
         if (!await matches(player, asset)) {
           this.job = { state: 'running', step: `下载 ${TARGET_NAME[target]} 的真人桌宠 ${manifest.version}`, progress: { done: 0, total: asset.size } }
-          await downloadChecked(`${this.base}${asset.file}`, asset, player, (done, total) => { this.job = { ...this.job, progress: { done, total } } })
+          await downloadChecked(assetUrl(this.base, manifest.version, asset.file), asset, player, (done, total) => { this.job = { ...this.job, progress: { done, total } } })
         }
         this.job = { state: 'running', step: `打包 ${TARGET_NAME[target]} 的安装包` }
         const inside = target === 'win32-x64' ? '真人桌宠/' : ''

@@ -4,9 +4,10 @@
 //
 // --player packages 真人桌宠 instead (docs/独立安装包设计.md, docs/实施计划.md
 // step 5): the same body under another name, identifier and data folder,
-// that runs its own small brain and opens 设计包 (`.her`). Its zip is
-// `dsh-her-player-<version>-<platform>-<arch>.zip`, listed in
-// `player-latest.json`; it never touches the body's files in the release.
+// that runs its own small brain and opens 设计包 (`.her`). It is a product of
+// its own: its version is `petVersion` in body/package.json, its zip is
+// `dsh-her-player-<petVersion>-<platform>-<arch>.zip`, listed in
+// `player-latest.json`, and both go to its own release `pet-v<petVersion>`.
 //
 // - macOS: Electron.app copied as "dsh-her.app" with the body in
 //   Contents/Resources/app and ffmpeg in Contents/Resources/ffmpeg; Info.plist
@@ -40,7 +41,9 @@ const args = process.argv.slice(2)
 const option = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
 const out = resolve(option('--out') ?? join(bodyDir, '..', 'release'))
 const pkg = JSON.parse(readFileSync(join(bodyDir, 'package.json'), 'utf8'))
-const version = pkg.version
+// 真人桌宠 is a product of its own with its own version (`petVersion`), released apart from dsh-her (docs/开发.md, 发布).
+const version = args.includes('--player') ? pkg.petVersion : pkg.version
+if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(version)) throw new Error(`body/package.json 里的${args.includes('--player') ? ' petVersion' : ' version'} 不对：${version}`)
 const platform = process.platform
 const arch = process.arch
 const run = (cmd, argv, opts = {}) => execFileSync(cmd, argv, { stdio: 'inherit', ...opts })

@@ -6,7 +6,7 @@ import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { CHECK_EVERY_MS, cleanUpdate, PlayerUpdates, releaseBase, RELEASE_BASE, validatePlayerManifest } from '../src/standalone/player-update.ts'
+import { assetUrl, CHECK_EVERY_MS, cleanUpdate, PlayerUpdates, releaseBase, RELEASE_BASE, validatePlayerManifest } from '../src/standalone/player-update.ts'
 
 /** A release on this computer: its files, and how many times each was asked for. */
 async function release(files: Record<string, Uint8Array | string>): Promise<{ base: string; asked: Map<string, number>; server: Server }> {
@@ -40,6 +40,14 @@ test('the release manifest is checked; only an address on this computer can stan
   assert.equal(releaseBase({ ZHENREN_UPDATE_BASE: 'https://evil.example/' }), RELEASE_BASE)
   assert.equal(cleanUpdate({}).auto, true, 'on by default')
   assert.equal(cleanUpdate({ auto: false }).auto, false)
+})
+
+test('真人桌宠 has releases of its own: the manifest in pet-latest, each version in pet-v<version>, never GitHub\'s "latest"', () => {
+  assert.equal(RELEASE_BASE, 'https://github.com/AIcivilization/dsh-her/releases/download/pet-latest/')
+  assert.doesNotMatch(RELEASE_BASE, /releases\/latest\//)
+  assert.equal(assetUrl(RELEASE_BASE, '1.2.0', 'dsh-her-player-1.2.0-darwin-arm64.zip'), 'https://github.com/AIcivilization/dsh-her/releases/download/pet-v1.2.0/dsh-her-player-1.2.0-darwin-arm64.zip')
+  // Trying an update on this computer: everything in one folder.
+  assert.equal(assetUrl('http://127.0.0.1:8080/', '1.2.0', 'p.zip'), 'http://127.0.0.1:8080/p.zip')
 })
 
 test('once a day when on, never when off; a newer version is offered, the same or older is not', async () => {

@@ -45,6 +45,20 @@ export { PACKAGED }
 /** This program is 真人桌宠: packaged as it (body/scripts/package.mjs), or started so in development (`--standalone`). */
 export const STANDALONE = process.argv.includes('--standalone') || process.env.DSH_HER_STANDALONE === '1' || packagedAsPet()
 
+/**
+ * 真人桌宠's own version: a product apart from dsh-her (`petVersion` in
+ * body/package.json while developing; packaged, the app's version is it).
+ */
+export function petVersion(): string {
+  try {
+    const pkg = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8')) as { petVersion?: unknown }
+    if (typeof pkg.petVersion === 'string') return pkg.petVersion
+  } catch {
+    // The app's own version, below.
+  }
+  return app.getVersion()
+}
+
 /** Her data: the folder the system gives the app (`~/Library/Application Support/真人桌宠`, `%APPDATA%\真人桌宠`). */
 export const standaloneHome = (): string => join(app.getPath('appData'), APP_NAME)
 
@@ -118,6 +132,7 @@ export class Standalone {
   readonly channel: HerChannel
   private updateTimer: NodeJS.Timeout | undefined
   private readonly hooks: BodyHooks
+  private readonly version = petVersion()
   private readonly log: (entry: Record<string, unknown>) => void
   private window: BrowserWindow | undefined
   private pending: DesignPreview | undefined
@@ -129,7 +144,7 @@ export class Standalone {
     const log = petLog(home)
     this.log = log
     this.brain = new PetBrain({
-      home, version: app.getVersion(), log,
+      home, version: this.version, log,
       // Listening's own process, bundled beside main.cjs (body/scripts/build.mjs).
       listenWorker: join(__dirname, 'asr-worker.cjs'),
       changed: () => {
@@ -137,7 +152,7 @@ export class Standalone {
         this.hooks.changed()
       },
     })
-    this.updates = new PlayerUpdates({ home, version: app.getVersion() })
+    this.updates = new PlayerUpdates({ home, version: this.version })
     // Ours runs in this program's own Node (Electron as Node); its code is in the app, or in body/vendor while developing.
     this.loop = new Autoloop({
       home,
@@ -195,7 +210,7 @@ export class Standalone {
     const why = cannotReplace()
     if (why !== undefined) throw new Error(why)
     const { app: next } = await this.updates.download(() => this.refresh())
-    replaceWith(this.updates, next, app.getVersion())
+    replaceWith(this.updates, next, this.version)
   }
 
   /** The daily look, when it is on and due; a newer version shows in the tray. */
@@ -248,7 +263,7 @@ export class Standalone {
       places: this.hooks.places(),
       petScale: this.hooks.petScale(),
       app: {
-        name: APP_NAME, version: app.getVersion(), packaged: PACKAGED,
+        name: APP_NAME, version: this.version, packaged: PACKAGED,
         autostart: PACKAGED && app.getLoginItemSettings().openAtLogin,
         translocated: translocated(),
       },

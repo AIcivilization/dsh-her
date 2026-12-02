@@ -1,0 +1,73 @@
+# Add the Windows 真人桌宠 to its release (docs/开发.md, 发布): package it on
+# Windows (as ci.yml does), start it once, upload the zip and merge its entry
+# into the release's player-latest.json. Run it by hand on a release
+# `pet-v<petVersion>` made with the macOS zip (left as a draft until this has
+# run), then publish it and put its player-latest.json in `pet-latest`.
+
+name: release-pet-windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 真人桌宠's release tag (for example pet-v1.0.0)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: body
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: ffmpeg
+        shell: bash
+        run: |
+          base=https://github.com/BtbN/FFmpeg-Builds/releases/download/latest
+          name=ffmpeg-n8.1-latest-win64-lgpl-8.1
+          curl -fsSL -o "$name.zip" "$base/$name.zip"
+          curl -fsSL -o checksums.sha256 "$base/checksums.sha256"
+          grep " $name.zip\$" checksums.sha256 | sha256sum -c -
+          unzip -q -j "$name.zip" "$name/bin/ffmpeg.exe" -d ffmpeg
+      - name: package 真人桌宠
+        shell: bash
+        run: |
+          case "$TAG" in pet-v*) ;; *) echo "not a 真人桌宠 tag: $TAG"; exit 1 ;; esac
+          want="${TAG#pet-v}"
+          have="$(node -p "require('./package.json').petVersion")"
+          if [ "$want" != "$have" ]; then echo "petVersion is $have, the tag says $want"; exit 1; fi
+          node scripts/package.mjs --player --ffmpeg "$(cygpath -w "$PWD/ffmpeg/ffmpeg.exe")" --out ../release
+      - name: start the packaged 真人桌宠 once
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'player'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $zip = Get-ChildItem ../release/dsh-her-player-*.zip | Select-Object -First 1
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dir -Force
+          $exe = Join-Path $dir '真人桌宠\真人桌宠.exe'
+          $home_ = Join-Path $env:RUNNER_TEMP 'player-home'
+          $p = Start-Process -FilePath $exe -ArgumentList '--smoke', '--home', $home_ -Wait -PassThru
+          if (-not (Test-Path (Join-Path $home_ 'token'))) { Write-Host 'its small brain did not start'; exit 1 }
+          exit $p.ExitCode
+      - name: upload to the release
+        shell: bash
+        working-directory: .
+        run: |
+          mkdir -p from-release
+          gh release download "$TAG" --pattern player-latest.json --dir from-release
+          node scripts/merge-body-manifest.mjs release/merged.json from-release/player-latest.json release/player-latest.json
+          mv release/merged.json release/player-latest.json
+          gh release upload "$TAG" release/dsh-her-player-*.zip release/player-latest.json --clobber
