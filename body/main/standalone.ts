@@ -19,6 +19,7 @@ import { MAX_DESIGN_BYTES } from '../../src/core/design-pack.ts'
 import type { DesignPreview } from '../../src/engine/design-packs.ts'
 import type { DeskPlaces } from '../../src/protocol/index.ts'
 import { PetBrain, type PetState } from '../../src/standalone/pet-brain.ts'
+import { petLog } from '../../src/standalone/pet-log.ts'
 import type { BrainChoice } from '../../src/standalone/pet-chat.ts'
 import { FIRST_CHECK_AFTER_MS, PlayerUpdates, type UpdateState } from '../../src/standalone/player-update.ts'
 import { Autoloop, type AutoloopState } from '../../src/standalone/autoloop.ts'
@@ -117,14 +118,18 @@ export class Standalone {
   readonly channel: HerChannel
   private updateTimer: NodeJS.Timeout | undefined
   private readonly hooks: BodyHooks
+  private readonly log: (entry: Record<string, unknown>) => void
   private window: BrowserWindow | undefined
   private pending: DesignPreview | undefined
   private error: string | undefined
 
   constructor(home: string, hooks: BodyHooks) {
     this.hooks = hooks
+    // Printed, and kept in <home>/logs/pet.jsonl: opened from the Dock nothing reads what is printed.
+    const log = petLog(home)
+    this.log = log
     this.brain = new PetBrain({
-      home, version: app.getVersion(), log: entry => console.log(JSON.stringify(entry)),
+      home, version: app.getVersion(), log,
       // Listening's own process, bundled beside main.cjs (body/scripts/build.mjs).
       listenWorker: join(__dirname, 'asr-worker.cjs'),
       changed: () => {
@@ -139,13 +144,13 @@ export class Standalone {
       root: PACKAGED ? join(process.resourcesPath, 'agent-autoloop') : join(app.getAppPath(), 'vendor', 'agent-autoloop'),
       node: process.execPath,
       nodeEnv: { ELECTRON_RUN_AS_NODE: '1' },
-      log: entry => console.log(JSON.stringify(entry)),
+      log,
     })
     this.channel = new HerChannel({
       access: async () => this.loop.channelAccess(),
       tell: card => { this.brain.tellCard(cardWords(card)) },
       changed: () => this.hooks.changed(),
-      log: entry => console.log(JSON.stringify(entry)),
+      log,
     })
     this.brain.setCards({ meant: text => this.channel.meant(text), answer: (id, choice) => this.channel.answer(id, choice) })
     const answer = <T>(work: () => T | Promise<T>) => async (): Promise<PetView> => {
@@ -199,7 +204,7 @@ export class Standalone {
     try {
       await this.updates.check()
     } catch (error) {
-      console.log(JSON.stringify({ event: 'update-check', error: (error as Error).message }))
+      this.log({ event: 'update-check', error: (error as Error).message })
     }
     this.hooks.changed()
   }

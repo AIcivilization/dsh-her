@@ -146,7 +146,7 @@ export class PetChat {
         this.broadcastTalk()
       },
       stuckAfterMs: STUCK_AFTER_MS,
-      stuckText: '（我好像卡住了，没能开始回答。看看设置里的"和她聊天"？）',
+      stuckText: '（我好像卡住了，没能开始回答。看看设置里的"聊天"？）',
       maxNotes: MAX_NOTES,
     })
     this.initiative = new Initiative({

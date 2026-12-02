@@ -309,7 +309,11 @@ export class TalkBar {
     this.draw()
     // 真人桌宠: no other conversations, nothing in DSH to open, nothing to hold to talk yet.
     this.foot.style.display = view.simple === true ? 'none' : ''
-    if (this.mic !== undefined) this.mic.style.display = view.simple === true && view.mic !== true ? 'none' : ''
+    if (this.mic !== undefined) {
+      const hidden = view.simple === true && view.mic !== true
+      this.mic.style.display = hidden ? 'none' : ''
+      this.input.placeholder = hidden ? '想和她说点什么…' : '打字，或按住话筒说'
+    }
     this.where.textContent = `${view.segment?.title ?? '还没有对话'}${view.size === undefined ? '' : ` · ${view.size}`}`
     const doc = this.element.ownerDocument
     const placeholder = doc.createElement('option')

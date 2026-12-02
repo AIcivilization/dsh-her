@@ -112,7 +112,7 @@ const putApp = (resources) => {
 const playerNotice = [
   '真人桌宠 — 身体引擎 dsh-her（https://github.com/AIcivilization/dsh-her），MIT 许可。',
   '设计包（.her）是各自作者的作品，许可写在设计包里，装之前会给你看。',
-  '不聊天时不要账号、不要 key；聊天时只和你选的那一家说话；除了每天看一次有没有新版，不联网。',
+  '不聊天时不要账号、不要 key。联网的只有：聊天时和你选的那一家说话；她出声时用微软 Edge 的朗读；你打开"听你说话"时下载一次识别程序和模型（识别在本机）；每天看一次有没有新版。都能在设置里关掉。',
   '接活用的 agent-autoloop（https://github.com/KKKKhazix/agent-autoloop）是 MIT 许可，作者 数字生命卡兹克，许可全文在 agent-autoloop/LICENSE。',
   '',
 ].join('\n')
