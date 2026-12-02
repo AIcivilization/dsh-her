@@ -64,7 +64,11 @@ export interface ClaudeCodeOptions {
 /** Words for what Claude Code said went wrong. */
 export function explainClaudeError(text: string): string {
   if (/authenticat|OAuth|log ?in|401/i.test(text)) return 'Claude Code 的登录过期了：在终端里运行 claude，输入 /login 重新登录'
-  if (/rate|limit|usage|quota|429/i.test(text)) return 'Claude Code 的用量到上限了，过一会儿再试'
+  if (/rate|limit|usage|quota|429/i.test(text)) {
+    // "You've hit your 5-hour limit · resets 11:40am (America/Los_Angeles)": say when.
+    const when = /resets\s+([^·\n]+?)\s*(?:\(|$)/i.exec(text)?.[1]
+    return when === undefined ? 'Claude Code 的用量到上限了，过一会儿再试' : `Claude Code 的用量到上限了，${when} 恢复`
+  }
   if (/overload|529|503/i.test(text)) return 'Claude 现在太忙了，过一会儿再试'
   return `Claude Code 出错了：${text.slice(0, 120)}`
 }

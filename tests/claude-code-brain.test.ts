@@ -38,6 +38,8 @@ test('where claude is: on PATH, else where its installers put it', () => {
   assert.equal(findClaude({ PATH: '/usr/bin', HOME: '/home/c' }, 'linux', path => path === '/home/a/.local/bin/claude'), undefined)
   assert.equal(findClaude({ Path: 'C:\\tools;C:\\Windows', USERPROFILE: 'C:\\Users\\a' }, 'win32', exists), 'C:\\Users\\a\\.local\\bin\\claude.exe')
   assert.match(explainClaudeError('Failed to authenticate: OAuth session expired'), /\/login/)
+  assert.equal(explainClaudeError("You've hit your 5-hour limit · resets 11:40am (America/Los_Angeles)"), 'Claude Code 的用量到上限了，11:40am 恢复')
+  assert.equal(explainClaudeError('rate limited'), 'Claude Code 的用量到上限了，过一会儿再试')
   assert.match(explainClaudeError('429 rate limit'), /上限/)
 })
 
