@@ -82,6 +82,25 @@ let tab: Tab = (() => {
     return 'her'
   }
 })()
+/** With nobody yet, the welcome page is passed once "先进去看看" is clicked (remembered on this computer). */
+let entered = (() => {
+  try {
+    return localStorage.getItem('entered') === '1'
+  } catch {
+    return false
+  }
+})()
+function enter(): void {
+  entered = true
+  try {
+    localStorage.setItem('entered', '1')
+  } catch {
+    // only a convenience
+  }
+  tab = 'her'
+  if (last !== undefined) draw(last)
+}
+
 function go(next: Tab): void {
   tab = next
   try {
@@ -227,6 +246,7 @@ function welcomeView(view: PetView): HTMLElement {
       h('h1', {}, `欢迎来到${view.app.name}`),
       h('p', { class: 'lead' }, '还没有人物，所以桌面上现在什么都没有。把她的设计包放进来，她就来了。'),
       dropZone('把她的设计包拖到这里', '和这个程序一起收到的 .her 文件（或 .zip）。装之前会先给你看里面有什么。'),
+      h('div', { class: 'later' }, h('span', {}, '手上还没有设计包？设置都能先调好，有了再装。'), button('先进去看看', () => enter())),
       h('div', { class: 'small' }, card(...updateRows(view), row(`${view.app.name} ${view.app.version}`, undefined, button('退出', () => window.pet.quit())))),
     ),
   )
@@ -234,7 +254,22 @@ function welcomeView(view: PetView): HTMLElement {
 
 // ── the sections ────────────────────────────────────────────────────────────
 
+/** Nobody yet: an empty place for her, and where her 设计包 goes. */
+function nobodyTab(): Child[] {
+  return [
+    card(h('div', { class: 'hero' },
+      h('div', { class: 'avatar big empty' }, '?'),
+      h('div', { style: 'flex:1;min-width:0' },
+        h('div', { class: 'name' }, '还没有人物'),
+        h('div', { class: 'line' }, '这里先空着。装进一个设计包，她就住到你的桌面上了。'),
+      ),
+    )),
+    ...section('装一个设计包', dropZone('把她的设计包拖到这里', '.her 或 .zip 文件，朋友发的、作品墙上的或你自己做的。装之前会先给你看里面有什么。')),
+  ]
+}
+
 function herTab(view: PetView): Child[] {
+  if (view.empty) return nobodyTab()
   const now = view.characters.find(c => c.active)
   const others = view.characters.filter(c => !c.active)
   const design = view.designs.find(d => d.cid === view.character?.cid)
@@ -531,13 +566,13 @@ function wearColors(view: PetView): void {
 dark.addEventListener('change', () => { if (last !== undefined) wearColors(last) })
 
 function settingsView(view: PetView): HTMLElement {
-  const name = view.character?.name ?? view.app.name
+  const name = view.character?.name ?? (view.empty ? '还没有人物' : view.app.name)
   const current = TABS.find(t => t.id === tab)!
   const body = tab === 'her' ? herTab(view) : tab === 'desk' ? deskTab(view) : tab === 'chat' ? chatTab(view) : tab === 'voice' ? voiceTab(view) : tab === 'days' ? daysTab(view) : tab === 'work' ? workTab(view) : aboutTab(view)
   return h('div', { class: 'app' },
     h('div', { class: 'drag' }),
     h('aside', { class: 'side' },
-      h('div', { class: 'who' }, avatar(name), h('div', { style: 'min-width:0' }, h('div', { class: 'name' }, name), h('small', {}, `${view.app.name} ${view.app.version}`))),
+      h('div', { class: 'who' }, view.empty ? h('div', { class: 'avatar empty' }, '?') : avatar(name), h('div', { style: 'min-width:0' }, h('div', { class: 'name' }, name), h('small', {}, `${view.app.name} ${view.app.version}`))),
       h('nav', {}, ...TABS.map(t => h('button', { class: t.id === tab ? 'on' : '', onclick: () => go(t.id) },
         icon(t.icon), t.label,
         t.id === 'work' && view.cards.length > 0 ? h('span', { class: 'badge' }, String(view.cards.length)) : t.id === 'work' ? h('span', { class: 'exp' }, '实验') : undefined))),
@@ -560,7 +595,7 @@ function draw(view: PetView): void {
   document.title = view.character === undefined ? view.app.name : `${view.character.name} · ${view.app.name}`
   // Keep where the section was scrolled to when it is drawn again.
   const scrolled = page.querySelector('.content, .preview .body')?.scrollTop ?? 0
-  const shown = view.pending !== undefined ? pendingView(view) : view.empty ? welcomeView(view) : settingsView(view)
+  const shown = view.pending !== undefined ? pendingView(view) : view.empty && !entered ? welcomeView(view) : settingsView(view)
   page.replaceChildren(shown)
   const area = page.querySelector('.content, .preview .body')
   if (area !== null) area.scrollTop = scrolled

@@ -38,6 +38,7 @@
     .avatar { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; color: #fff;
       background: linear-gradient(140deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #000)); box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 35%, transparent); }
     .avatar.big { width: 64px; height: 64px; font-size: 26px; }
+    .avatar.empty { color: var(--soft); background: none; box-shadow: none; border: 2px dashed var(--line); }
     nav { display: flex; flex-direction: column; gap: 2px; }
     nav button { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 8px; cursor: pointer; color: var(--ink); }
     nav button:hover { background: var(--hover); }
@@ -129,6 +130,7 @@
     .welcome .drop { flex-direction: column; padding: 40px 24px; text-align: center; }
     .welcome .drop svg { width: 46px; height: 46px; }
     .welcome .small { margin-top: 22px; text-align: left; }
+    .welcome .later { margin: 16px 0 0; display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; color: var(--soft); font-size: 13px; }
     .logo { width: 64px; height: 64px; border-radius: 18px; margin: 0 auto; display: grid; place-items: center; background: linear-gradient(140deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #000)); color: #fff; }
     .logo svg { width: 34px; height: 34px; }
 
