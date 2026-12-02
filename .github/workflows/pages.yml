@@ -11,6 +11,8 @@ on:
       - 'src/core/pixel*.ts'
       - 'src/client/pixel/paint.ts'
       - 'scripts/build-site.mjs'
+      # 真人桌宠's version, for the download buttons.
+      - 'body/package.json'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 

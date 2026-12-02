@@ -135,6 +135,18 @@ a.card:hover { text-decoration: none; border-color: var(--accent); }
 .steps.compact { margin-top: 28px; }
 .two.ways { margin-top: 20px; }
 
+/* 独立版下载 */
+.download { padding: 24px; border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); scroll-margin-top: 64px; }
+.download .tag { margin-bottom: 8px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.download b { font-size: 22px; }
+.download .ver { font-size: 14px; font-weight: 600; color: var(--muted); margin-left: 6px; }
+.download .row .btn { min-width: 150px; }
+.download .fine { margin-top: 14px; font-size: 14px; line-height: 1.6; }
+.part { margin: 36px 0 0; font-size: 20px; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .download .tag { color: var(--accent); }
+}
+
 /* 作品墙 */
 .works { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 16px; }
 .works .empty { margin: 0; color: var(--muted); }
