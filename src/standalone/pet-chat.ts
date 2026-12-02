@@ -75,6 +75,8 @@ export interface PetChatDeps {
   /** She can hear you (pet-listen.ts): her talk bar shows the hold-to-talk button. */
   listening: () => boolean
   log: (entry: Record<string, unknown>) => void
+  /** Her Edge voice tool (kept by the pet brain, so the settings window can show it). */
+  edge: EdgeVoice
   /** For tests: a brain to use instead of making one. */
   brain?: FrontBrain
 }
@@ -94,7 +96,7 @@ export class PetChat {
   constructor(deps: PetChatDeps) {
     this.deps = deps
     this.memory = new FileMemory(join(deps.dir, 'memory'))
-    this.edge = new EdgeVoice(join(deps.home, 'edge-tts'))
+    this.edge = deps.edge
     const { cid, broadcast } = deps
     this.speech = new SpeechQueue((text) => this.synthesize(text), {
       sentence: (uid, seq, text, audio, cues) => {
@@ -185,6 +187,19 @@ export class PetChat {
       this.deps.log({ event: 'voice', error: (error as Error).message.slice(0, 200) })
       return undefined
     }
+  }
+
+  /**
+   * A voice tried from the settings window: one sentence out loud in it, not
+   * in the conversation, whether "她出声" is on or not.
+   */
+  async preview(text: string, voice: string, speed: number): Promise<void> {
+    const audio = await this.edge.synthesize(speakable(text), voice, speed)
+    const uid = `preview-${this.nextStream}`
+    const stream = this.nextStream++
+    const { cid } = this.deps
+    this.deps.broadcastWithAudio({ t: 'speak.seg', cid, uid, seq: 0, text, durationMs: audio.durationMs, format: 'mp3', stream }, stream, audio.audio)
+    this.deps.broadcast({ t: 'speak.end', cid, uid })
   }
 
   /** Who she is: changes start Claude Code again on the same conversation. */

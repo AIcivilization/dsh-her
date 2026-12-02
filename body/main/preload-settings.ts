@@ -23,6 +23,8 @@ export interface PetBridge {
   setKey(key: string): Promise<PetView>
   /** Have her say something of her own now. */
   tryFirst(): Promise<PetView>
+  /** One sentence out loud in this voice. */
+  tryVoice(id: string): Promise<PetView>
   /** Download what listening needs (it goes on after this answers), or take it away again. */
   installListen(): Promise<PetView>
   removeListen(): Promise<PetView>
@@ -47,6 +49,7 @@ const bridge: PetBridge = {
   goBack: () => ipcRenderer.invoke('pet:update-back'),
   setKey: key => ipcRenderer.invoke('pet:key', key),
   tryFirst: () => ipcRenderer.invoke('pet:first-try'),
+  tryVoice: id => ipcRenderer.invoke('pet:voice-try', id),
   installListen: () => ipcRenderer.invoke('pet:listen-install'),
   removeListen: () => ipcRenderer.invoke('pet:listen-remove'),
   talk: () => ipcRenderer.send('pet:talk'),

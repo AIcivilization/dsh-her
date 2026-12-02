@@ -88,7 +88,7 @@
     .seg.off { opacity: .45; pointer-events: none; }
 
     /* ── tiles: a choice of a few, each with its words ── */
-    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
     .tile { text-align: left; background: var(--card); border: 1.5px solid var(--line); border-radius: 12px; padding: 14px; cursor: pointer; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 4px; }
     .tile:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
     .tile.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--card)); }
@@ -96,6 +96,8 @@
     .tile b .dot { margin-left: auto; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--line); }
     .tile.on b .dot { border: 5px solid var(--accent); }
     .tile small { color: var(--soft); font-size: 12.5px; line-height: 1.45; }
+    .tile.voice { padding: 12px 14px 8px; }
+    .tile.voice .play { align-self: flex-start; padding: 2px 0; font-size: 12.5px; }
 
     /* ── her ── */
     .hero { display: flex; gap: 18px; align-items: center; padding: 20px; }

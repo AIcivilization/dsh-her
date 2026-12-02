@@ -173,7 +173,7 @@ test('真人桌宠 talking: no brain says how to get one; with one, what you typ
     sessionId: 's1',
     dispose: async () => {},
   }
-  const brain = new PetBrain({ home, version: '0.9.0', preferredPort: 39500 + Math.floor(Math.random() * 400), random: () => 0, comeOutAfterMs: 20, chatBrain: fake, secrets: new Secrets(home, false) })
+  const brain = new PetBrain({ home, version: '0.9.0', preferredPort: 39500 + Math.floor(Math.random() * 400), random: () => 0, comeOutAfterMs: 20, chatBrain: fake, noVoiceInstall: true, secrets: new Secrets(home, false) })
   await brain.start()
   try {
     await brain.installDesign(brain.previewDesign(design()).token)
@@ -255,7 +255,7 @@ test('真人桌宠 speaks first: her own line from a small call of its own, out 
     complete: async (system: string, user: string) => { asked.push({ system, user }); return '「你回来啦，要不要喝口水？」' },
     dispose: async () => {},
   }
-  const brain = new PetBrain({ home, version: '0.9.0', preferredPort: 39500 + Math.floor(Math.random() * 400), random: () => 0, comeOutAfterMs: 20, chatBrain: fake, secrets: new Secrets(home, false) })
+  const brain = new PetBrain({ home, version: '0.9.0', preferredPort: 39500 + Math.floor(Math.random() * 400), random: () => 0, comeOutAfterMs: 20, chatBrain: fake, noVoiceInstall: true, secrets: new Secrets(home, false) })
   await brain.start()
   try {
     await brain.installDesign(brain.previewDesign(design()).token)
@@ -317,7 +317,7 @@ test('真人桌宠 hears you: held to talk, into words, then like what you typed
     stop: () => {},
     recognize: async (pcm: Uint8Array, rate: number) => { got.push({ bytes: pcm.byteLength, rate }); return { text: '你在干嘛', ms: 5 } },
   }
-  const brain = new PetBrain({ home, version: '0.9.0', preferredPort: 39500 + Math.floor(Math.random() * 400), comeOutAfterMs: 20, chatBrain: fake, secrets: new Secrets(home, false), listen: listen as never })
+  const brain = new PetBrain({ home, version: '0.9.0', preferredPort: 39500 + Math.floor(Math.random() * 400), comeOutAfterMs: 20, chatBrain: fake, noVoiceInstall: true, secrets: new Secrets(home, false), listen: listen as never })
   await brain.start()
   try {
     await brain.installDesign(brain.previewDesign(design()).token)
@@ -328,7 +328,7 @@ test('真人桌宠 hears you: held to talk, into words, then like what you typed
     const utterance = { t: 'user.utterance', uttId: 'u1', format: 'pcm16@16k', durationMs: 500, stream: 7 } as const
     her.sayWithAudio(utterance, 7, new Uint8Array(32000))
     assert.equal((await her.wait('heard')).text, '')
-    assert.match((await her.wait('bubble')).text, /设置 → 聊天里打开"听你说话"/)
+    assert.match((await her.wait('bubble')).text, /设置 → 声音里打开"听你说话"/)
     assert.equal(brain.state().listen.state, 'absent')
     // Her talk bar has no button to hold yet.
     her.say({ t: 'talk.get' })
@@ -343,6 +343,29 @@ test('真人桌宠 hears you: held to talk, into words, then like what you typed
     assert.deepEqual(got, [{ bytes: 32000, rate: 16000 }])
     assert.deepEqual(told, ['voice 你在干嘛'])
     her.close()
+  } finally {
+    await brain.stop()
+  }
+})
+
+test("真人桌宠's voice: chosen in the settings window, kept with her; only voices this app can speak with", async () => {
+  const home = mkdtempSync(join(tmpdir(), 'her-pet-voice-'))
+  const brain = new PetBrain({ home, version: '0.9.0', preferredPort: 39900 + Math.floor(Math.random() * 90), comeOutAfterMs: 20, noVoiceInstall: true })
+  await brain.start()
+  try {
+    await brain.installDesign(brain.previewDesign(design()).token)
+    assert.equal(brain.state().herVoice.id, 'zh-CN-XiaoxiaoNeural')
+    brain.setHerVoice({ id: 'zh-CN-YunxiNeural', speed: 1.15 })
+    const v = brain.state().herVoice
+    assert.equal(v.id, 'zh-CN-YunxiNeural')
+    assert.equal(v.speed, 1.15)
+    const cid = brain.state().character!.cid
+    assert.equal(JSON.parse(readFileSync(join(home, 'characters', cid, 'character.json'), 'utf8')).voice.id, 'zh-CN-YunxiNeural')
+    assert.throws(() => brain.setHerVoice({ id: 'longanrou_v3' }), /没有这个声音/)
+    brain.setHerVoice({ speed: 9 })
+    assert.equal(brain.state().herVoice.speed, 1.6)
+    // Trying a voice needs her brain (and her on the desktop).
+    await assert.rejects(brain.previewVoice('zh-CN-XiaoyiNeural'), /先选她用谁的脑子/)
   } finally {
     await brain.stop()
   }

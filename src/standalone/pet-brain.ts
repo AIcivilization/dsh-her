@@ -19,12 +19,13 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { loadCharacter, type Character } from '../core/character.ts'
+import { loadCharacter, saveCharacter, type Character } from '../core/character.ts'
 import { cleanIntro, introPixel, type IntroSettings } from '../core/intro.ts'
 import { loadLines, type WrittenLines } from '../core/lines.ts'
 import { herPaths, type HerPaths } from '../core/paths.ts'
 import { FALLBACK_LINES, touchClip, TouchTracker } from '../core/touch.ts'
-import { DEFAULT_VOICE } from '../core/voices.ts'
+import { DEFAULT_VOICE, serviceOf, VOICES, voiceName } from '../core/voices.ts'
+import { EdgeVoice } from '../voice/edge.ts'
 import { Characters, type CharacterCard } from '../engine/characters.ts'
 import { DesignPacks, type DesignChoice, type DesignPreview, type InstalledDesign } from '../engine/design-packs.ts'
 import { Library } from '../engine/library.ts'
@@ -114,6 +115,8 @@ export interface PetBrainOptions {
   changed?: () => void
   /** For tests: listening without downloading anything. */
   listen?: PetListen
+  /** For tests: never install the voice tool (edge-tts) in the background. */
+  noVoiceInstall?: boolean
 }
 
 /** What the small settings window shows. */
@@ -135,8 +138,20 @@ export interface PetState {
   chat: { choice: BrainChoice; claude: boolean; key: boolean; voice: boolean; first?: FirstView }
   /** Hearing you: downloaded or not, how far, ready. */
   listen: ListenState
+  /** Her voice: which Edge voice, how fast, and whether the tool that speaks is there yet. */
+  herVoice: HerVoiceView
   /** Her design's colours (the settings window wears them too); null: the app's own. */
   colors: BarColors | null
+}
+
+/** Her voice as the settings window shows it. */
+export interface HerVoiceView {
+  id: string
+  speed: number
+  /** The edge-tts tool: there, being installed (the first time), or not installed. */
+  tool: { status: 'missing' | 'installing' | 'ready' | 'failed'; error?: string }
+  /** Her 设计包 chose a voice this app cannot use (a paid or local one): its name; she speaks with `id` instead. */
+  designed?: string
 }
 
 /** Her speaking first (src/engine/initiative.ts), as the settings window shows it. */
@@ -178,6 +193,8 @@ export class PetBrain {
   private readonly secrets: Secrets
   private hasKey = false
   readonly listen: PetListen
+  /** Her voice tool (edge-tts), installed by itself the first time it is needed. */
+  private readonly edge: EdgeVoice
   /** Performances asked of the body, waiting for it to say they are done. */
   private readonly pendingActs = new Map<string, (result: { ok: boolean; reason?: string }) => void>()
 
@@ -204,6 +221,7 @@ export class PetBrain {
       // Nothing here looks at materials against the spec: that is the designer's page in dsh-her.
       examine: () => {},
     })
+    this.edge = new EdgeVoice(join(this.paths.root, 'edge-tts'))
     this.listen = options.listen ?? new PetListen({
       dir: join(this.paths.root, 'listen'),
       ...(options.listenWorker === undefined ? {} : { worker: options.listenWorker }),
@@ -399,7 +417,7 @@ export class PetBrain {
       this.bubble(s.state === 'downloading' ? '（还在下载听写用的东西，下好了就能听见你了。）'
         : s.state === 'loading' ? '（马上就能听见了，再说一次？）'
           : s.state === 'unsupported' ? '（这台电脑上我还听不见，打字和我说吧。）'
-            : '（要听见你说话，先在设置 → 聊天里打开"听你说话"。）')
+            : '（要听见你说话，先在设置 → 声音里打开"听你说话"。）')
       return
     }
     if (audio === undefined) {
@@ -633,6 +651,7 @@ export class PetBrain {
       bodies: this.server?.bodies.length ?? 0,
       chat: { choice: this.settings.brain, claude: findClaude() !== undefined, key: this.hasKey, voice: this.settings.voice, ...this.firstView() },
       listen: this.listen.state(),
+      herVoice: this.herVoice(),
       colors: this.colors(),
     }
   }
@@ -698,9 +717,11 @@ export class PetBrain {
       off: () => this.settings.off,
       bodyHere: () => (this.server?.bodies.length ?? 0) > 0,
       listening: () => this.listen.ready,
+      edge: this.edge,
       log: entry => this.log(entry),
       ...(this.options.chatBrain === undefined ? {} : { brain: this.options.chatBrain }),
     })
+    if (this.settings.voice) this.prepareVoice()
     // Her quiet hours are one setting: good night and speaking first keep the same ones.
     chat.initiative.setSettings({ quietFrom: this.settings.quietFrom, quietTo: this.settings.quietTo })
     this.chat = chat
@@ -786,6 +807,46 @@ export class PetBrain {
 
   setVoice(on: boolean): void {
     this.saveSettings({ voice: on })
+    if (on) this.prepareVoice()
+  }
+
+  private herVoice(): HerVoiceView {
+    const { id, speed } = this.current().character.voice
+    const usable = serviceOf(id) === 'edge'
+    const tool = this.edge.status
+    return { id: usable ? id : DEFAULT_VOICE, speed, tool: { status: tool.status as HerVoiceView['tool']['status'], ...(tool.error === undefined ? {} : { error: tool.error }) }, ...(usable ? {} : { designed: voiceName(id) }) }
+  }
+
+  /** Install the voice tool now (in the background) rather than at her first sentence, which would then be silent. */
+  prepareVoice(): void {
+    if (this.options.noVoiceInstall === true || this.edge.bin() !== undefined || this.edge.status.status === 'installing') return
+    const done = this.edge.ensure().catch(() => undefined).finally(() => this.options.changed?.())
+    void done
+    this.options.changed?.()
+  }
+
+  /** Her voice and how fast she talks: kept with her (her character), used from her next sentence. */
+  setHerVoice(change: { id?: string; speed?: number }): void {
+    if (!this.someone()) throw new Error('还没有人物')
+    if (change.id !== undefined && !VOICES.some(v => v.id === change.id && v.service === 'edge')) throw new Error('没有这个声音')
+    const { dir, character } = this.current()
+    const speed = change.speed === undefined ? character.voice.speed : Math.min(1.6, Math.max(0.6, change.speed))
+    saveCharacter(dir, { ...character, voice: { id: change.id ?? character.voice.id, speed } })
+  }
+
+  /** One sentence in a voice, out loud, for choosing. */
+  async previewVoice(id: string): Promise<void> {
+    const voice = VOICES.find(v => v.id === id && v.service === 'edge')
+    if (voice === undefined) throw new Error('没有这个声音')
+    const chat = this.ensureChat()
+    if (chat === undefined) throw new Error('先选她用谁的脑子')
+    if ((this.server?.bodies.length ?? 0) === 0) throw new Error('她不在桌面上，听不到')
+    if (this.edge.bin() === undefined) {
+      this.prepareVoice()
+      throw new Error('出声用的小工具还在装，装好了再试')
+    }
+    const name = this.current().character.name
+    await chat.preview(`你好呀，我是${name}。以后用${voice.name}的声音和你说话，好吗？`, id, this.current().character.voice.speed)
   }
 
   setLoop(on: boolean): void {

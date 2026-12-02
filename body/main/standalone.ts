@@ -98,6 +98,9 @@ export interface PetChange {
   firstPerDay?: number
   /** Hold right Option / Alt anywhere to talk. */
   holdKey?: boolean
+  /** Her voice (an Edge voice id) and how fast she talks; kept with her. */
+  herVoice?: string
+  herSpeed?: number
   /** She takes on work (agent-autoloop); and which one, when the user was asked. */
   loop?: boolean
   loopUse?: 'own' | 'bundled'
@@ -176,6 +179,7 @@ export class Standalone {
     // The download takes minutes: it goes on by itself, and the window follows it (changed → refresh).
     ipcMain.handle('pet:listen-install', () => answer(() => { void this.brain.installListen().catch(() => undefined) })())
     ipcMain.handle('pet:listen-remove', () => answer(() => this.brain.removeListen())())
+    ipcMain.handle('pet:voice-try', (_event, id: string) => answer(() => this.brain.previewVoice(String(id)))())
     ipcMain.handle('pet:first-try', () => answer(() => this.brain.tryFirst())())
     ipcMain.on('pet:talk', () => this.hooks.talk())
     ipcMain.on('pet:quit', () => app.quit())
@@ -271,6 +275,7 @@ export class Standalone {
     if (change.brain !== undefined) await this.brain.setBrain(change.brain)
     if (change.voice !== undefined) this.brain.setVoice(change.voice)
     if (change.holdKey !== undefined) this.hooks.setHoldKey(change.holdKey)
+    if (change.herVoice !== undefined || change.herSpeed !== undefined) this.brain.setHerVoice({ ...(change.herVoice === undefined ? {} : { id: change.herVoice }), ...(change.herSpeed === undefined ? {} : { speed: change.herSpeed }) })
     if (change.firstOn !== undefined || change.firstPerDay !== undefined) this.brain.setFirst({ ...(change.firstOn === undefined ? {} : { on: change.firstOn }), ...(change.firstPerDay === undefined ? {} : { perDay: change.firstPerDay }) })
     if (change.loop !== undefined) {
       this.brain.setLoop(change.loop)

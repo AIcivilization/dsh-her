@@ -16,6 +16,7 @@
 
 import type { PetBridge } from '../main/preload-settings.ts'
 import type { PetView } from '../main/standalone.ts'
+import { VOICES } from '../../src/core/voices.ts'
 
 declare global {
   interface Window { pet: PetBridge }
@@ -41,6 +42,7 @@ const ICONS = {
   her: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>',
   desk: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
   chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 10h8"/>',
+  voice: '<path d="M4 10v4h4l5 4V6L8 10z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>',
   days: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   work: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18"/>',
   about: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
@@ -62,11 +64,12 @@ const holdName = isMac ? '右边的 Option' : '右边的 Alt'
 let busy = false
 let last: PetView | undefined
 
-type Tab = 'her' | 'desk' | 'chat' | 'days' | 'work' | 'about'
+type Tab = 'her' | 'desk' | 'chat' | 'voice' | 'days' | 'work' | 'about'
 const TABS: Array<{ id: Tab; label: string; icon: keyof typeof ICONS; title: string; lead: string }> = [
   { id: 'her', label: '她', icon: 'her', title: '她', lead: '现在是谁，还有装进来的其他人物和设计包' },
   { id: 'desk', label: '在桌面上', icon: 'desk', title: '在桌面上', lead: '她住在哪、多大，按不按设计包里的编排来' },
   { id: 'chat', label: '聊天', icon: 'chat', title: '聊天', lead: '给她接一个大脑，她就能和你说话' },
+  { id: 'voice', label: '声音', icon: 'voice', title: '声音', lead: '她用什么声音说话，能不能听见你' },
   { id: 'days', label: '日常', icon: 'days', title: '日常', lead: '她什么时候主动找你，什么时候安静' },
   { id: 'work', label: '接活', icon: 'work', title: '接活', lead: '实验：她在后台替你跟进事情，拿不准才来问你' },
   { id: 'about', label: '关于', icon: 'about', title: '关于', lead: '这个程序：开机启动、更新、版本' },
@@ -328,15 +331,60 @@ function chatTab(view: PetView): Child[] {
     )))
   }
   if (choice.kind !== 'none') {
-    const hears = view.listen.state === 'ready'
-    out.push(...section('说话', card(
-      row('她出声', '微软 Edge 的声音，要联网；第一次用时会自己装一个小工具，装好之前她只出字', toggle(chat.voice, on => void ask(() => window.pet.set({ voice: on })))),
-      ...listenRows(view),
-      row('和她说话', `按 ${talkKey}，或双击她，打开对话条。${hears ? `打字，或按住麦克风（对话条里也可以按住${holdName}）说话` : '现在只能打字'}`, button('打开对话条', () => window.pet.talk(), 'main')),
-    )))
+    out.push(...section('她的声音和听你说话', card(row('在"声音"里', '选她的声音、语速，打开听你说话', button('去看看', () => go('voice'))))))
     out.push(h('p', { class: 'note' }, '她每说一句都算在你的 Claude 或 API 账号上。各家更建议经常自动用的场合用 API key；个人订阅的额度主要是给人自己用的。'))
   }
   return out
+}
+
+/**
+ * Her voice: on or off, the tool that speaks (installed by itself the first
+ * time), which voice (women's and men's, each can be tried out loud) and how
+ * fast. The voice is kept with her.
+ */
+function voiceTab(view: PetView): Child[] {
+  if (view.chat.choice.kind === 'none') {
+    return [card(row('先给她接一个大脑', '她会说话、能听见你，都要先在"聊天"里选她用谁的脑子', button('去选', () => go('chat'), 'main')))]
+  }
+  const hears = view.listen.state === 'ready'
+  return [
+    ...voiceSection(view),
+    ...section('听你说话', card(
+      ...listenRows(view),
+      row('和她说话', `按 ${talkKey}，或双击她，打开对话条。${hears ? `打字，或按住麦克风（对话条里也可以按住${holdName}）说话` : '现在只能打字'}`, button('打开对话条', () => window.pet.talk(), 'main')),
+    )),
+  ]
+}
+
+function voiceSection(view: PetView): Child[] {
+  const v = view.herVoice
+  const on = view.chat.voice
+  const tool = v.tool.status === 'ready' ? '微软 Edge 的声音，要联网'
+    : v.tool.status === 'installing' ? '正在装出声用的小工具（第一次要几分钟），装好之前她只出字'
+      : v.tool.status === 'failed' ? (v.tool.error ?? '出声用的小工具没装成')
+        : '第一次要装一个出声用的小工具，装好之前她只出字'
+  const voiceTile = (id: string, name: string, desc: string) => {
+    const chosen = id === v.id
+    return h('div', { class: `tile voice${chosen ? ' on' : ''}`, onclick: () => { if (!chosen) void ask(() => window.pet.set({ herVoice: id })) } },
+      h('b', {}, name, h('span', { class: 'dot' })),
+      h('small', {}, desc),
+      h('button', { class: 'link play', onclick: (event: Event) => { event.stopPropagation(); void ask(() => window.pet.tryVoice(id)) } }, '▶ 试听'))
+  }
+  const edge = VOICES.filter(x => x.service === 'edge')
+  return [
+    ...section('她的声音', card(
+      row(v.tool.status === 'failed' ? h('span', { class: 'bad' }, '她出声') : '她出声', tool,
+        v.tool.status === 'failed' || v.tool.status === 'missing' ? button(v.tool.status === 'failed' ? '再试一次' : '现在装', () => void ask(() => window.pet.set({ voice: true }))) : undefined,
+        toggle(on, x => void ask(() => window.pet.set({ voice: x })))),
+      row('语速', undefined, seg([['慢一点', 0.85], ['正常', 1], ['快一点', 1.15], ['再快些', 1.3]] as const, ([0.85, 1, 1.15, 1.3] as const).reduce((a, b) => Math.abs(v.speed - b) < Math.abs(v.speed - a) ? b : a), x => void ask(() => window.pet.set({ herSpeed: x })))),
+    )),
+    v.designed === undefined ? undefined : h('p', { class: 'note' }, `她的设计包里选的是「${v.designed}」，这个程序还用不了（要付费服务或本机模型），先用下面选的声音。`),
+    h('h3', {}, '女声'),
+    h('div', { class: 'tiles' }, ...edge.filter(x => x.male !== true).map(x => voiceTile(x.id, x.name, x.desc))),
+    h('h3', {}, '男声'),
+    h('div', { class: 'tiles' }, ...edge.filter(x => x.male === true).map(x => voiceTile(x.id, x.name, x.desc))),
+    h('p', { class: 'note' }, '点一个就换上，从她下一句开始。试听时她会在桌面上用那个声音说一句。'),
+  ]
 }
 
 /**
@@ -485,7 +533,7 @@ dark.addEventListener('change', () => { if (last !== undefined) wearColors(last)
 function settingsView(view: PetView): HTMLElement {
   const name = view.character?.name ?? view.app.name
   const current = TABS.find(t => t.id === tab)!
-  const body = tab === 'her' ? herTab(view) : tab === 'desk' ? deskTab(view) : tab === 'chat' ? chatTab(view) : tab === 'days' ? daysTab(view) : tab === 'work' ? workTab(view) : aboutTab(view)
+  const body = tab === 'her' ? herTab(view) : tab === 'desk' ? deskTab(view) : tab === 'chat' ? chatTab(view) : tab === 'voice' ? voiceTab(view) : tab === 'days' ? daysTab(view) : tab === 'work' ? workTab(view) : aboutTab(view)
   return h('div', { class: 'app' },
     h('div', { class: 'drag' }),
     h('aside', { class: 'side' },

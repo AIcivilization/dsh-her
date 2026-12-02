@@ -22,6 +22,8 @@ export interface VoiceOption {
   service: VoiceService
   /** Ming voices recorded in several moods: the moods it has (`灵风信_高兴` …). */
   moods?: readonly string[]
+  /** A man's voice (for a boyfriend); the others are women's. */
+  male?: boolean
 }
 
 export const VOICES: readonly VoiceOption[] = [
@@ -32,6 +34,10 @@ export const VOICES: readonly VoiceOption[] = [
   { id: 'zh-CN-liaoning-XiaobeiNeural', name: '晓北', desc: '爽朗，东北话', service: 'edge' },
   { id: 'zh-CN-shaanxi-XiaoniNeural', name: '晓妮', desc: '陕西话', service: 'edge' },
   { id: 'zh-HK-HiuMaanNeural', name: '曉曼', desc: '粤语', service: 'edge' },
+  { id: 'zh-CN-YunxiNeural', name: '云希', desc: '阳光，少年感', service: 'edge', male: true },
+  { id: 'zh-CN-YunjianNeural', name: '云健', desc: '沉稳，有力', service: 'edge', male: true },
+  { id: 'zh-CN-YunyangNeural', name: '云扬', desc: '端正，像主播', service: 'edge', male: true },
+  { id: 'zh-CN-YunxiaNeural', name: '云夏', desc: '清朗，男孩', service: 'edge', male: true },
   { id: 'longanrou_v3', name: '龙安柔', desc: '温柔，像闺蜜', service: 'cosyvoice' },
   { id: 'longxing_v3', name: '龙星', desc: '温婉，邻家女孩', service: 'cosyvoice' },
   { id: 'longanhuan_v3', name: '龙安欢', desc: '欢脱元气', service: 'cosyvoice' },
