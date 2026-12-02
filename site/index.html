@@ -20,6 +20,7 @@
     <a class="hot" href="#stickers">做表情</a>
     <a href="#works">作品墙</a>
     <a href="#what">她能做什么</a>
+    <a href="#download">下载</a>
     <a href="#install">安装</a>
     <a href="#make">做设计</a>
     <a href="#join">一起来玩</a>
@@ -34,7 +35,8 @@
     <p class="lead">住在壁纸里、浮在桌面上、住在网页和手机里。<br>会说话、会听、会先开口、记得你。</p>
     <p class="en">A body engine for AI desktop companions.</p>
     <div class="actions">
-      <a class="btn" href="#install">怎么装</a>
+      <a class="btn" href="#download">下载独立版</a>
+      <a class="btn ghost" href="#install">装 dsh 插件</a>
       <a class="btn wechat" href="#stickers">做像素表情</a>
       <a class="btn ghost" href="#join">一起来玩</a>
     </div>
@@ -103,6 +105,18 @@
 
 <section id="install" class="band alt">
   <h2>安装</h2>
+  <p class="sub">两种用法：只想让她住在桌面上，下载独立版；想在 dsh 里和她聊天、做设计、做表情，装 dsh 插件。</p>
+  <div id="download" class="card download">
+    <p class="tag">独立版 · 不用装 dsh</p>
+    <b>真人桌宠 <span class="ver">{{PET_VERSION}}</span></b>
+    <p>一个单独的桌面软件，不用 dsh，也不用账号。解压、打开，装进一个设计包（<code>.her</code> 文件，朋友发的、作品墙上的或你自己做的），她就住到你的桌面上：住在壁纸里或浮在最上层，按她的日子过，碰她有反应。想和她聊天，再接上你自己的 Claude Code 或 API key。</p>
+    <p class="row">
+      <a class="btn" href="https://github.com/AIcivilization/dsh-her/releases/download/pet-v{{PET_VERSION}}/dsh-her-player-{{PET_VERSION}}-darwin-arm64.zip">下载 Mac 版</a>
+      <a class="btn" href="https://github.com/AIcivilization/dsh-her/releases/download/pet-v{{PET_VERSION}}/dsh-her-player-{{PET_VERSION}}-win32-x64.zip">下载 Windows 版</a>
+    </p>
+    <p class="fine">Mac 要 Apple 芯片，约 150 MB，用系统自带的解压（双击 zip）；Windows 要 64 位，约 220 MB，右键"全部解压缩"后再打开。还没有苹果和微软的签名，第一次打开会被拦一下：Mac 在"系统设置 → 隐私与安全性"里点"仍要打开"，Windows 点"更多信息 → 仍要运行"。装好后每天看一次有没有新版，你点了才更新。<a href="https://github.com/AIcivilization/dsh-her/blob/main/docs/真人桌宠.md">怎么装、能做什么</a> · <a href="https://github.com/AIcivilization/dsh-her/releases/tag/pet-v{{PET_VERSION}}">这个版本的所有文件</a></p>
+  </div>
+  <h3 class="part">dsh 插件</h3>
   <ol class="steps">
     <li><b>装好 dsh</b><span>DeepSeek Harness 桌面版，0.2 或更新。</span></li>
     <li><b>装插件</b><span>在 dsh 的插件页搜 <code>dsh-her</code> 安装。也可以把 <a href="https://github.com/AIcivilization/dsh-her/blob/main/docs/AI帮你装.md">这段话</a> 发给 dsh 里的 AI，让它帮你装。</span></li>
