@@ -3,7 +3,7 @@
 <html lang="zh">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; media-src blob:">
   <title>真人桌宠</title>
   <style>
     /* --accent is her design's colour when it has one (settings-page.ts sets it). */
@@ -31,7 +31,8 @@
     .app { display: grid; grid-template-columns: 220px 1fr; height: 100%; }
     .side { background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 18px 12px 14px; min-height: 0; }
     .mac .side { padding-top: 46px; }
-    .mac .drag { position: fixed; top: 0; left: 0; right: 0; height: 38px; -webkit-app-region: drag; z-index: 5; }
+    .drag { display: none; }
+    .mac .drag { display: block; position: fixed; top: 0; left: 0; right: 0; height: 38px; -webkit-app-region: drag; z-index: 5; }
     .who { display: flex; align-items: center; gap: 10px; padding: 4px 8px 16px; }
     .who .name { font-weight: 650; font-size: 15px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .who small { color: var(--soft); font-size: 12px; display: block; }
@@ -99,6 +100,8 @@
     .tile.on b .dot { border: 5px solid var(--accent); }
     .tile small { color: var(--soft); font-size: 12.5px; line-height: 1.45; }
     .tile.voice { padding: 12px 14px 8px; }
+    .tile.voice.off { cursor: default; }
+    .tile.voice.off .dot { visibility: hidden; }
     .tile.voice .play { align-self: flex-start; padding: 2px 0; font-size: 12.5px; }
 
     /* ── her ── */
@@ -148,6 +151,8 @@
     .quote { font-style: italic; color: var(--soft); margin: 10px 4px 0; }
 
     .warn { background: var(--warn-bg); color: var(--warn); border-radius: 10px; padding: 10px 14px; margin: 0 0 14px; }
+    /* A failed click says so where you are, not up at the top of a long page. */
+    .content .warn.bad { position: sticky; top: 0; z-index: 3; box-shadow: var(--shadow); }
     .warn ul { margin: 4px 0 0; padding-left: 18px; }
     .bad { color: var(--bad); }
     .status { display: inline-flex; align-items: center; gap: 6px; }

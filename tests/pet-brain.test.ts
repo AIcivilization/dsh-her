@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import WebSocket from 'ws'
 import { makeZip } from '../src/core/zip.ts'
 import { encodeAudioFrame, PROTOCOL_VERSION, type BodyMessage, type BrainMessage, type Hello } from '../src/protocol/index.ts'
+import { EdgeVoice } from '../src/voice/edge.ts'
 import { cleanPet, PetBrain } from '../src/standalone/pet-brain.ts'
 
 const bytes = (text: string) => new TextEncoder().encode(text)
@@ -348,9 +349,36 @@ test('真人桌宠 hears you: held to talk, into words, then like what you typed
   }
 })
 
+/** A voice tool that is there (and says what it was asked), or one that is not installed yet. */
+function voiceTool(home: string, there: boolean): { edge: EdgeVoice; said: { text: string; voice: string; speed: number }[] } {
+  const said: { text: string; voice: string; speed: number }[] = []
+  if (!there) return { edge: new EdgeVoice(join(home, 'no-edge-tts'), { viaUv: true }), said }
+  const edge = {
+    bin: () => '/edge-tts', status: { status: 'ready' }, ensure: async () => {},
+    synthesize: async (text: string, voice: string, speed: number) => { said.push({ text, voice, speed }); return { audio: new Uint8Array([1, 2, 3]), durationMs: 1, ms: 1 } },
+  }
+  return { edge: edge as unknown as EdgeVoice, said }
+}
+
+test('真人桌宠 with nobody in yet: her voice can be listened to (in the window), not chosen', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'her-pet-novoice-'))
+  const tool = voiceTool(home, true)
+  const brain = new PetBrain({ home, version: '0.9.0', preferredPort: 39900 + Math.floor(Math.random() * 90), comeOutAfterMs: 20, noVoiceInstall: true, edge: tool.edge })
+  await brain.start()
+  try {
+    assert.throws(() => brain.setHerVoice({ id: 'zh-CN-YunxiNeural' }), /还没有人物/)
+    assert.deepEqual(await brain.previewVoice('zh-CN-YunxiNeural'), new Uint8Array([1, 2, 3]))
+    assert.equal(tool.said[0]!.voice, 'zh-CN-YunxiNeural')
+    assert.equal(tool.said[0]!.speed, 1)
+  } finally {
+    await brain.stop()
+  }
+})
+
 test("真人桌宠's voice: chosen in the settings window, kept with her; only voices this app can speak with", async () => {
   const home = mkdtempSync(join(tmpdir(), 'her-pet-voice-'))
-  const brain = new PetBrain({ home, version: '0.9.0', preferredPort: 39900 + Math.floor(Math.random() * 90), comeOutAfterMs: 20, noVoiceInstall: true })
+  const tool = voiceTool(home, false)
+  const brain = new PetBrain({ home, version: '0.9.0', preferredPort: 39900 + Math.floor(Math.random() * 90), comeOutAfterMs: 20, noVoiceInstall: true, edge: tool.edge })
   await brain.start()
   try {
     await brain.installDesign(brain.previewDesign(design()).token)
@@ -364,8 +392,9 @@ test("真人桌宠's voice: chosen in the settings window, kept with her; only v
     assert.throws(() => brain.setHerVoice({ id: 'longanrou_v3' }), /没有这个声音/)
     brain.setHerVoice({ speed: 9 })
     assert.equal(brain.state().herVoice.speed, 1.6)
-    // Trying a voice needs her brain (and her on the desktop).
-    await assert.rejects(brain.previewVoice('zh-CN-XiaoyiNeural'), /先选她用谁的脑子/)
+    // Trying a voice needs no brain (the window plays it when she can't say it), only the voice tool.
+    await assert.rejects(brain.previewVoice('longanrou_v3'), /没有这个声音/)
+    await assert.rejects(brain.previewVoice('zh-CN-XiaoyiNeural'), /小工具还在装/)
   } finally {
     await brain.stop()
   }

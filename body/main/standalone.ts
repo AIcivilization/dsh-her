@@ -199,7 +199,12 @@ export class Standalone {
     // The download takes minutes: it goes on by itself, and the window follows it (changed → refresh).
     ipcMain.handle('pet:listen-install', () => answer(() => { void this.brain.installListen().catch(() => undefined) })())
     ipcMain.handle('pet:listen-remove', () => answer(() => this.brain.removeListen())())
-    ipcMain.handle('pet:voice-try', (_event, id: string) => answer(() => this.brain.previewVoice(String(id)))())
+    // Tried from the settings window: she says it on the desktop, or the window plays what comes back.
+    ipcMain.handle('pet:voice-try', async (_event, id: string) => {
+      let audio: Uint8Array | undefined
+      const view = await answer(async () => { audio = await this.brain.previewVoice(String(id)) })()
+      return { view, ...(audio === undefined ? {} : { audio }) }
+    })
     ipcMain.handle('pet:first-try', () => answer(() => this.brain.tryFirst())())
     ipcMain.on('pet:talk', () => this.hooks.talk())
     ipcMain.on('pet:quit', () => app.quit())

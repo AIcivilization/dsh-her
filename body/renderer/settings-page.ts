@@ -372,14 +372,31 @@ function chatTab(view: PetView): Child[] {
   return out
 }
 
+let playing: HTMLAudioElement | undefined
+
+/** A voice tried: she says it on the desktop, or this window plays the MP3 that comes back. */
+async function tryVoice(id: string): Promise<PetView> {
+  const { view, audio } = await window.pet.tryVoice(id)
+  if (audio !== undefined) {
+    playing?.pause()
+    const url = URL.createObjectURL(new Blob([new Uint8Array(audio)], { type: 'audio/mpeg' }))
+    const sound = new Audio(url)
+    sound.onended = () => URL.revokeObjectURL(url)
+    playing = sound
+    void sound.play().catch(() => undefined)
+  }
+  return view
+}
+
 /**
  * Her voice: on or off, the tool that speaks (installed by itself the first
  * time), which voice (women's and men's, each can be tried out loud) and how
  * fast. The voice is kept with her.
  */
 function voiceTab(view: PetView): Child[] {
+  // Voices can be listened to (and chosen) before she has a brain; talking and listening need one.
   if (view.chat.choice.kind === 'none') {
-    return [card(row('先给她接一个大脑', '她会说话、能听见你，都要先在"聊天"里选她用谁的脑子', button('去选', () => go('chat'), 'main')))]
+    return [card(row('先给她接一个大脑', '她开口说话、听见你，都要先在"聊天"里选她用谁的脑子；声音可以先挑好', button('去选', () => go('chat'), 'main'))), ...voiceSection(view)]
   }
   const hears = view.listen.state === 'ready'
   return [
@@ -398,12 +415,14 @@ function voiceSection(view: PetView): Child[] {
     : v.tool.status === 'installing' ? '正在装出声用的小工具（第一次要几分钟），装好之前她只出字'
       : v.tool.status === 'failed' ? (v.tool.error ?? '出声用的小工具没装成')
         : '第一次要装一个出声用的小工具，装好之前她只出字'
+  // Her voice and speed are kept with her: with nobody in yet, they can only be listened to.
+  const nobody = view.empty
   const voiceTile = (id: string, name: string, desc: string) => {
-    const chosen = id === v.id
-    return h('div', { class: `tile voice${chosen ? ' on' : ''}`, onclick: () => { if (!chosen) void ask(() => window.pet.set({ herVoice: id })) } },
+    const chosen = !nobody && id === v.id
+    return h('div', { class: `tile voice${chosen ? ' on' : ''}${nobody ? ' off' : ''}`, onclick: () => { if (!chosen && !nobody) void ask(() => window.pet.set({ herVoice: id })) } },
       h('b', {}, name, h('span', { class: 'dot' })),
       h('small', {}, desc),
-      h('button', { class: 'link play', onclick: (event: Event) => { event.stopPropagation(); void ask(() => window.pet.tryVoice(id)) } }, '▶ 试听'))
+      h('button', { class: 'link play', onclick: (event: Event) => { event.stopPropagation(); void ask(() => tryVoice(id)) } }, '▶ 试听'))
   }
   const edge = VOICES.filter(x => x.service === 'edge')
   return [
@@ -411,14 +430,16 @@ function voiceSection(view: PetView): Child[] {
       row(v.tool.status === 'failed' ? h('span', { class: 'bad' }, '她出声') : '她出声', tool,
         v.tool.status === 'failed' || v.tool.status === 'missing' ? button(v.tool.status === 'failed' ? '再试一次' : '现在装', () => void ask(() => window.pet.set({ voice: true }))) : undefined,
         toggle(on, x => void ask(() => window.pet.set({ voice: x })))),
-      row('语速', undefined, seg([['慢一点', 0.85], ['正常', 1], ['快一点', 1.15], ['再快些', 1.3]] as const, ([0.85, 1, 1.15, 1.3] as const).reduce((a, b) => Math.abs(v.speed - b) < Math.abs(v.speed - a) ? b : a), x => void ask(() => window.pet.set({ herSpeed: x })))),
+      nobody ? undefined : row('语速', undefined, seg([['慢一点', 0.85], ['正常', 1], ['快一点', 1.15], ['再快些', 1.3]] as const, ([0.85, 1, 1.15, 1.3] as const).reduce((a, b) => Math.abs(v.speed - b) < Math.abs(v.speed - a) ? b : a), x => void ask(() => window.pet.set({ herSpeed: x })))),
     )),
     v.designed === undefined ? undefined : h('p', { class: 'note' }, `她的设计包里选的是「${v.designed}」，这个程序还用不了（要付费服务或本机模型），先用下面选的声音。`),
     h('h3', {}, '女声'),
     h('div', { class: 'tiles' }, ...edge.filter(x => x.male !== true).map(x => voiceTile(x.id, x.name, x.desc))),
     h('h3', {}, '男声'),
     h('div', { class: 'tiles' }, ...edge.filter(x => x.male === true).map(x => voiceTile(x.id, x.name, x.desc))),
-    h('p', { class: 'note' }, '点一个就换上，从她下一句开始。试听时她会在桌面上用那个声音说一句。'),
+    h('p', { class: 'note' }, nobody
+      ? '声音和语速跟着人物走：装进一个设计包以后，在这里给她换（设计包里可能已经选好了）。现在可以先试听。'
+      : '点一个就换上，从她下一句开始。试听时她在桌面上就由她说一句，不在就从这个窗口放。'),
   ]
 }
 

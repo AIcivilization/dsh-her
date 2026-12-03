@@ -25,6 +25,7 @@ import { loadLines, type WrittenLines } from '../core/lines.ts'
 import { herPaths, type HerPaths } from '../core/paths.ts'
 import { FALLBACK_LINES, touchClip, TouchTracker } from '../core/touch.ts'
 import { DEFAULT_VOICE, serviceOf, VOICES, voiceName } from '../core/voices.ts'
+import { speakable } from '../core/speakable.ts'
 import { EdgeVoice } from '../voice/edge.ts'
 import { Characters, type CharacterCard } from '../engine/characters.ts'
 import { DesignPacks, type DesignChoice, type DesignPreview, type InstalledDesign } from '../engine/design-packs.ts'
@@ -117,6 +118,8 @@ export interface PetBrainOptions {
   listen?: PetListen
   /** For tests: never install the voice tool (edge-tts) in the background. */
   noVoiceInstall?: boolean
+  /** For tests: the voice tool, instead of `<home>/edge-tts` or one this computer already has. */
+  edge?: EdgeVoice
 }
 
 /** What the small settings window shows. */
@@ -221,7 +224,7 @@ export class PetBrain {
       // Nothing here looks at materials against the spec: that is the designer's page in dsh-her.
       examine: () => {},
     })
-    this.edge = new EdgeVoice(join(this.paths.root, 'edge-tts'))
+    this.edge = options.edge ?? new EdgeVoice(join(this.paths.root, 'edge-tts'))
     this.listen = options.listen ?? new PetListen({
       dir: join(this.paths.root, 'listen'),
       ...(options.listenWorker === undefined ? {} : { worker: options.listenWorker }),
@@ -834,19 +837,28 @@ export class PetBrain {
     saveCharacter(dir, { ...character, voice: { id: change.id ?? character.voice.id, speed } })
   }
 
-  /** One sentence in a voice, out loud, for choosing. */
-  async previewVoice(id: string): Promise<void> {
+  /**
+   * One sentence in a voice, out loud, for choosing. She says it herself when
+   * she is on the desktop and has a brain to speak through; otherwise the MP3
+   * comes back for the settings window to play (nobody installed yet, no brain
+   * chosen yet, or she is hidden).
+   */
+  async previewVoice(id: string): Promise<Uint8Array | undefined> {
     const voice = VOICES.find(v => v.id === id && v.service === 'edge')
     if (voice === undefined) throw new Error('没有这个声音')
-    const chat = this.ensureChat()
-    if (chat === undefined) throw new Error('先选她用谁的脑子')
-    if ((this.server?.bodies.length ?? 0) === 0) throw new Error('她不在桌面上，听不到')
     if (this.edge.bin() === undefined) {
       this.prepareVoice()
-      throw new Error('出声用的小工具还在装，装好了再试')
+      throw new Error('出声用的小工具还在装（第一次要几分钟），装好了再试听')
     }
-    const name = this.current().character.name
-    await chat.preview(`你好呀，我是${name}。以后用${voice.name}的声音和你说话，好吗？`, id, this.current().character.voice.speed)
+    const { character } = this.current()
+    const speed = this.someone() ? character.voice.speed : 1
+    const text = this.someone() ? `你好呀，我是${character.name}。以后用${voice.name}的声音和你说话，好吗？` : `你好呀，这是${voice.name}的声音。`
+    const chat = this.someone() && (this.server?.bodies.length ?? 0) > 0 ? this.ensureChat() : undefined
+    if (chat !== undefined) {
+      await chat.preview(text, id, speed)
+      return undefined
+    }
+    return (await this.edge.synthesize(speakable(text), id, speed)).audio
   }
 
   setLoop(on: boolean): void {

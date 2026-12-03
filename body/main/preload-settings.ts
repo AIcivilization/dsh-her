@@ -24,7 +24,8 @@ export interface PetBridge {
   /** Have her say something of her own now. */
   tryFirst(): Promise<PetView>
   /** One sentence out loud in this voice. */
-  tryVoice(id: string): Promise<PetView>
+  /** `audio` (MP3) when the window should play it itself: she is not on the desktop to say it. */
+  tryVoice(id: string): Promise<{ view: PetView; audio?: Uint8Array }>
   /** Download what listening needs (it goes on after this answers), or take it away again. */
   installListen(): Promise<PetView>
   removeListen(): Promise<PetView>
