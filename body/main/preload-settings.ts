@@ -23,12 +23,15 @@ export interface PetBridge {
   setKey(key: string): Promise<PetView>
   /** Have her say something of her own now. */
   tryFirst(): Promise<PetView>
-  /** One sentence out loud in this voice. */
-  /** `audio` (MP3) when the window should play it itself: she is not on the desktop to say it. */
+  /** One sentence out loud in this voice; `audio` (MP3) when the window should play it itself (she is not on the desktop to say it). */
   tryVoice(id: string): Promise<{ view: PetView; audio?: Uint8Array }>
   /** Download what listening needs (it goes on after this answers), or take it away again. */
   installListen(): Promise<PetView>
   removeListen(): Promise<PetView>
+  /** Ready-made pets: read the list (at most once a day), a picture (`data:` URL), download one (goes on after this answers). */
+  loadPets(): Promise<PetView>
+  petPicture(id: string): Promise<string | undefined>
+  getPet(id: string): Promise<PetView>
   /** Open her talk bar. */
   talk(): void
   quit(): void
@@ -53,6 +56,9 @@ const bridge: PetBridge = {
   tryVoice: id => ipcRenderer.invoke('pet:voice-try', id),
   installListen: () => ipcRenderer.invoke('pet:listen-install'),
   removeListen: () => ipcRenderer.invoke('pet:listen-remove'),
+  loadPets: () => ipcRenderer.invoke('pet:pets'),
+  petPicture: id => ipcRenderer.invoke('pet:pet-picture', id),
+  getPet: id => ipcRenderer.invoke('pet:pet-get', id),
   talk: () => ipcRenderer.send('pet:talk'),
   quit: () => ipcRenderer.send('pet:quit'),
   onChanged: listener => { ipcRenderer.on('pet:changed', () => listener()) },

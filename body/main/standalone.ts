@@ -74,6 +74,18 @@ export interface BodyHooks {
   talk(): void
   /** Holding right Option / Alt anywhere to talk (a keyboard hook, asks for 辅助功能 on a Mac). */
   setHoldKey(on: boolean): void
+  /** She is switched off (no window), as from the tray's 关掉她 / 叫她出来. */
+  off(): boolean
+  setOff(off: boolean): void
+  /** Her look's scenes, when it has more than one: which she is in, and whether she changes by herself. */
+  scenes(): SceneView | undefined
+  setScene(change: { go?: string; auto?: boolean }): void
+}
+
+export interface SceneView {
+  list: Array<{ id: string; name: string }>
+  current: string
+  auto: boolean
 }
 
 /** What the settings window shows. */
@@ -82,6 +94,9 @@ export interface PetView extends PetState {
   pending?: DesignPreview
   places: DeskPlaces
   petScale: number
+  /** Switched off: not on the desktop at all. */
+  off: boolean
+  scenes?: SceneView
   app: { name: string; version: string; packaged: boolean; autostart: boolean; translocated: boolean }
   /** The loop she lives by (agent-autoloop): on or off, and which one. */
   loop: AutoloopState & { on: boolean }
@@ -119,6 +134,11 @@ export interface PetChange {
   /** She takes on work (agent-autoloop); and which one, when the user was asked. */
   loop?: boolean
   loopUse?: 'own' | 'bundled'
+  /** Switch her off or bring her back. */
+  off?: boolean
+  /** Go to a scene of her look; change scenes by herself or not. */
+  scene?: string
+  sceneAuto?: boolean
 }
 
 /** How often the daily look is considered (it goes out only once a day). */
@@ -206,6 +226,16 @@ export class Standalone {
       return { view, ...(audio === undefined ? {} : { audio }) }
     })
     ipcMain.handle('pet:first-try', () => answer(() => this.brain.tryFirst())())
+    // Ready-made pets (docs/默认宠物设计.md): the list when the window shows it, a picture, and a download that
+    // goes on by itself; when it is in and checked it is looked at like any 设计包 (pending).
+    ipcMain.handle('pet:pets', () => answer(() => this.brain.loadPets())())
+    ipcMain.handle('pet:pet-picture', (_event, id: string) => this.brain.petPicture(String(id)))
+    ipcMain.handle('pet:pet-get', (_event, id: string) => answer(() => {
+      void this.brain.downloadPet(String(id)).then(bytes => {
+        this.pending = this.brain.previewDesign(bytes)
+        this.hooks.changed()
+      }, () => undefined)
+    })())
     ipcMain.on('pet:talk', () => this.hooks.talk())
     ipcMain.on('pet:quit', () => app.quit())
   }
@@ -267,6 +297,8 @@ export class Standalone {
       ...(this.pending === undefined ? {} : { pending: this.pending }),
       places: this.hooks.places(),
       petScale: this.hooks.petScale(),
+      off: this.hooks.off(),
+      ...(this.hooks.scenes() === undefined ? {} : { scenes: this.hooks.scenes() }),
       app: {
         name: APP_NAME, version: this.version, packaged: PACKAGED,
         autostart: PACKAGED && app.getLoginItemSettings().openAtLogin,
@@ -290,6 +322,8 @@ export class Standalone {
       this.hooks.setPlaces({ wallpaper: change.wallpaper ?? now.wallpaper, overlay: change.overlay ?? now.overlay })
     }
     if (change.petScale !== undefined) this.hooks.setPetScale(change.petScale)
+    if (change.off !== undefined) this.hooks.setOff(change.off)
+    if (change.scene !== undefined || change.sceneAuto !== undefined) this.hooks.setScene({ ...(change.scene === undefined ? {} : { go: change.scene }), ...(change.sceneAuto === undefined ? {} : { auto: change.sceneAuto }) })
     if (change.quietFrom !== undefined || change.quietTo !== undefined) {
       const { quietFrom, quietTo } = this.brain.state().settings
       this.brain.setQuiet(change.quietFrom ?? quietFrom, change.quietTo ?? quietTo)

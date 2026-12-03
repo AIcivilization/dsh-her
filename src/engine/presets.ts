@@ -36,7 +36,8 @@ export interface Preset extends PresetFile {
 }
 
 const at = (base: string, file: string) => `${base.replace(/\/?$/, '/')}${file}`
-const validFile = (value: unknown, ending: RegExp): boolean => {
+/** A listed file: a plain name with the right ending, its size and SHA-256. */
+export const validFile = (value: unknown, ending: RegExp): boolean => {
   const f = value as Partial<PresetFile> | undefined
   return typeof f?.file === 'string' && /^[\w.-]+$/.test(f.file) && ending.test(f.file) && typeof f.size === 'number' && f.size > 0 && typeof f.sha256 === 'string' && /^[0-9a-f]{64}$/.test(f.sha256)
 }
@@ -117,24 +118,37 @@ export function checkUnpacked(dir: string, preset: Pick<Preset, 'id' | 'kind'>):
 
 const run = promisify(execFile)
 
-/** Download, check, unpack and put a preset in place. Replaces an earlier copy of it. */
-export async function installPreset(home: string, base: string, preset: Preset, onProgress: (done: number, total: number) => void, signal?: AbortSignal): Promise<void> {
-  const dir = cacheDir(home)
-  mkdirSync(dir, { recursive: true })
-  const archive = join(dir, `${preset.id}.tar.gz.part`)
-  const res = await fetchChecked(at(base, preset.file), signal === undefined ? {} : { signal })
+/**
+ * Download a listed file to `path` (a mirror may serve it), checking its size
+ * and SHA-256 against the list; a file that does not match is not kept.
+ */
+export async function downloadChecked(base: string, file: PresetFile, path: string, onProgress: (done: number, total: number) => void, signal?: AbortSignal): Promise<void> {
+  const res = await fetchChecked(at(base, file.file), signal === undefined ? {} : { signal })
   if (!res.ok || res.body === null) throw new Error(`下载失败（${res.status}）`)
   const hash = createHash('sha256')
   let done = 0
   const counted = Readable.fromWeb(res.body as import('node:stream/web').ReadableStream).on('data', (chunk: Buffer) => {
     hash.update(chunk)
     done += chunk.length
-    onProgress(done, preset.size)
+    onProgress(done, file.size)
   })
+  try {
+    await pipeline(counted, createWriteStream(path), signal === undefined ? {} : { signal })
+    if (done !== file.size || hash.digest('hex') !== file.sha256) throw new Error('下载的文件校验不对（可能没下完或被改过），已经删掉，再试一次')
+  } catch (error) {
+    rmSync(path, { force: true })
+    throw error
+  }
+}
+
+/** Download, check, unpack and put a preset in place. Replaces an earlier copy of it. */
+export async function installPreset(home: string, base: string, preset: Preset, onProgress: (done: number, total: number) => void, signal?: AbortSignal): Promise<void> {
+  const dir = cacheDir(home)
+  mkdirSync(dir, { recursive: true })
+  const archive = join(dir, `${preset.id}.tar.gz.part`)
   const unpacking = join(dir, `${preset.id}.unpacking`)
   try {
-    await pipeline(counted, createWriteStream(archive), signal === undefined ? {} : { signal })
-    if (done !== preset.size || hash.digest('hex') !== preset.sha256) throw new Error('下载的文件校验不对（可能没下完或被改过），已经删掉，再试一次')
+    await downloadChecked(base, preset, archive, onProgress, signal)
     const { stdout } = await run(systemTar(), ['-tzf', archive], { timeout: 120_000, maxBuffer: 16 * 1024 * 1024 })
     if (!archiveEntriesSafe(stdout.split(/\r?\n/).filter(Boolean))) throw new Error('这个包的路径不安全，没有解开')
     rmSync(unpacking, { recursive: true, force: true })

@@ -7,6 +7,9 @@ import WebSocket from 'ws'
 import { makeZip } from '../src/core/zip.ts'
 import { encodeAudioFrame, PROTOCOL_VERSION, type BodyMessage, type BrainMessage, type Hello } from '../src/protocol/index.ts'
 import { EdgeVoice } from '../src/voice/edge.ts'
+import { PetGallery, PETS_FORMAT } from '../src/engine/pets.ts'
+import { createServer } from 'node:http'
+import { createHash } from 'node:crypto'
 import { cleanPet, PetBrain } from '../src/standalone/pet-brain.ts'
 
 const bytes = (text: string) => new TextEncoder().encode(text)
@@ -397,5 +400,35 @@ test("真人桌宠's voice: chosen in the settings window, kept with her; only v
     await assert.rejects(brain.previewVoice('zh-CN-XiaoyiNeural'), /小工具还在装/)
   } finally {
     await brain.stop()
+  }
+})
+
+test('真人桌宠 ready-made pets: download one, checked, it is looked at like any 设计包, then known as in', async () => {
+  const her = Buffer.from(design())
+  const list = { format: PETS_FORMAT, pets: [{ id: 'sakura-sugar', name: '樱花糖', file: 'sakura.her', size: her.length, sha256: createHash('sha256').update(her).digest('hex') }] }
+  const server = createServer((req, res) => {
+    if (req.url === '/pets.json') res.writeHead(200).end(JSON.stringify(list))
+    else if (req.url === '/sakura.her') res.writeHead(200).end(her)
+    else res.writeHead(404).end()
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  const home = mkdtempSync(join(tmpdir(), 'her-pet-pets-'))
+  const pets = new PetGallery({ dir: join(home, 'pets'), base: `http://127.0.0.1:${(server.address() as { port: number }).port}/` })
+  const brain = new PetBrain({ home, version: '0.9.0', preferredPort: 39900 + Math.floor(Math.random() * 90), comeOutAfterMs: 20, noVoiceInstall: true, pets })
+  await brain.start()
+  try {
+    assert.deepEqual(brain.state().pets.list, [])
+    await brain.loadPets()
+    assert.equal(brain.state().pets.list[0]!.cid, undefined)
+    const got = await brain.downloadPet('sakura-sugar')
+    assert.equal(brain.state().pets.downloading, undefined)
+    const look = brain.previewDesign(got)
+    assert.equal(look.manifest.name, '樱花糖')
+    await brain.installDesign(look.token)
+    assert.equal(brain.state().pets.list[0]!.cid, brain.state().character!.cid)
+    await assert.rejects(brain.downloadPet('nobody'), /没有这一套/)
+  } finally {
+    await brain.stop()
+    server.close()
   }
 })

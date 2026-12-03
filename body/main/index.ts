@@ -1047,6 +1047,19 @@ if (!app.requestSingleInstanceLock()) {
         changed: () => refreshTray(),
         talk: () => openBar(),
         setHoldKey: on => setHoldKey(on),
+        off: () => off,
+        setOff: next => setOff(next, true),
+        scenes: () => {
+          if (look === undefined || look.scenes.length < 2) return undefined
+          const prefs = lookPrefs()
+          const shown = look.scenes.filter(s => !(prefs.off ?? []).includes(s.id))
+          return { list: shown.map(s => ({ id: s.id, name: s.name })), current: prefs.scene ?? look.default, auto: prefs.auto !== false }
+        },
+        setScene: change => {
+          if (change.auto !== undefined) setLook({ auto: change.auto })
+          if (change.go !== undefined) switchScene(change.go)
+          refreshTray()
+        },
       })
       await pet.start()
       nobody = pet.view().empty

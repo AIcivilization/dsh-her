@@ -1,7 +1,9 @@
 /**
  * 真人桌宠's settings window (docs/独立安装包设计.md §6), wide like a system
  * settings window: her column on the left (who she is, the sections), the
- * section on the right. Sections: 她 (who she is now, the others, 设计包),
+ * section on the right. Sections: 总览 (whether she is out, where, what she
+ * shows, every other section in a line), 她 (who she is now, the others, 设计包,
+ * ready-made pets),
  * 在桌面上 (where and how big, her 编排, the opening clip), 聊天 (her brain,
  * her voice), 日常 (speaking first, quiet hours), 接活 (agent-autoloop,
  * experimental), 关于 (start with the computer, updates, this app).
@@ -39,6 +41,7 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, 
 
 /** Line icons (our own, 24×24, drawn with the text colour). */
 const ICONS = {
+  home: '<path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/>',
   her: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>',
   desk: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
   chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 10h8"/>',
@@ -64,8 +67,9 @@ const holdName = isMac ? '右边的 Option' : '右边的 Alt'
 let busy = false
 let last: PetView | undefined
 
-type Tab = 'her' | 'desk' | 'chat' | 'voice' | 'days' | 'work' | 'about'
+type Tab = 'home' | 'her' | 'desk' | 'chat' | 'voice' | 'days' | 'work' | 'about'
 const TABS: Array<{ id: Tab; label: string; icon: keyof typeof ICONS; title: string; lead: string }> = [
+  { id: 'home', label: '总览', icon: 'home', title: '总览', lead: '她现在在哪、显示什么，常用的开关都在这里；细的设置点进各个分栏' },
   { id: 'her', label: '她', icon: 'her', title: '她', lead: '现在是谁，还有装进来的其他人物和设计包' },
   { id: 'desk', label: '在桌面上', icon: 'desk', title: '在桌面上', lead: '她住在哪、多大，按不按设计包里的编排来' },
   { id: 'chat', label: '聊天', icon: 'chat', title: '聊天', lead: '给她接一个大脑，她就能和你说话' },
@@ -77,9 +81,9 @@ const TABS: Array<{ id: Tab; label: string; icon: keyof typeof ICONS; title: str
 let tab: Tab = (() => {
   try {
     const saved = localStorage.getItem('tab')
-    return TABS.some(t => t.id === saved) ? saved as Tab : 'her'
+    return TABS.some(t => t.id === saved) ? saved as Tab : 'home'
   } catch {
-    return 'her'
+    return 'home'
   }
 })()
 /** With nobody yet, the welcome page is passed once "先进去看看" is clicked (remembered on this computer). */
@@ -97,7 +101,7 @@ function enter(): void {
   } catch {
     // only a convenience
   }
-  tab = 'her'
+  tab = 'home'
   if (last !== undefined) draw(last)
 }
 
@@ -245,6 +249,8 @@ function welcomeView(view: PetView): HTMLElement {
       h('div', { class: 'logo' }, icon('spark')),
       h('h1', {}, `欢迎来到${view.app.name}`),
       h('p', { class: 'lead' }, '还没有人物，所以桌面上现在什么都没有。把她的设计包放进来，她就来了。'),
+      ...petsSection(view, '选一个开始'),
+      ...(view.pets.list.length === 0 ? [] : [h('h3', {}, '或者装你手上的')]),
       dropZone('把她的设计包拖到这里', '和这个程序一起收到的 .her 文件（或 .zip）。装之前会先给你看里面有什么。'),
       h('div', { class: 'later' }, h('span', {}, '手上还没有设计包？设置都能先调好，有了再装。'), button('先进去看看', () => enter())),
       h('div', { class: 'small' }, card(...updateRows(view), row(`${view.app.name} ${view.app.version}`, undefined, button('退出', () => window.pet.quit())))),
@@ -252,10 +258,124 @@ function welcomeView(view: PetView): HTMLElement {
   )
 }
 
+// ── ready-made pets (docs/默认宠物设计.md) ──────────────────────────────────
+
+/** The list is read once each time the window opens (the brain keeps it a day); pictures once each. */
+let petsAsked = false
+const pictures = new Map<string, string | null>()
+
+function petPicture(id: string): Child {
+  const got = pictures.get(id)
+  if (got === undefined) {
+    pictures.set(id, null)
+    void window.pet.petPicture(id).then(url => {
+      if (url === undefined) return
+      pictures.set(id, url)
+      if (last !== undefined) draw(last)
+    })
+  }
+  return typeof got === 'string' ? h('img', { src: got, alt: '' }) : undefined
+}
+
+/** A row of ready-made pets: download one, or switch to it when it is in already. Nothing when none are offered. */
+function petsSection(view: PetView, title: string, note?: string): Child[] {
+  if (!petsAsked) {
+    petsAsked = true
+    void window.pet.loadPets().then(draw)
+  }
+  const { list, downloading, failed } = view.pets
+  if (list.length === 0) return []
+  const cards = list.map(p => {
+    const loading = downloading?.id === p.id
+    const now = p.cid !== undefined && p.cid === view.character?.cid
+    const action = p.cid !== undefined
+      ? (now ? h('span', { class: 'chip accent' }, '现在就是她') : button('换成她', () => void ask(() => window.pet.use(p.cid!))))
+      : loading
+        ? h('progress', { max: 100, value: downloading!.total === 0 ? 0 : Math.round(downloading!.done / downloading!.total * 100) })
+        : button(`下载（${megabytes(p.size)}）`, () => void ask(() => window.pet.getPet(p.id)), 'main', downloading !== undefined)
+    return h('div', { class: 'card pet' },
+      h('div', { class: 'pic' }, petPicture(p.id) ?? h('div', { class: 'avatar big' }, initial(p.name))),
+      h('div', { class: 'text' },
+        h('b', {}, p.name, p.cid === undefined ? undefined : h('span', { class: 'had' }, '已装')),
+        p.desc === undefined ? undefined : h('small', {}, p.desc),
+        loading ? h('small', {}, `正在下载 ${megabytes(downloading!.done)} / ${megabytes(downloading!.total)}`) : undefined,
+        failed?.id === p.id && !loading ? h('small', { class: 'bad' }, `没下载成功：${failed.error}`) : undefined,
+        h('div', { class: 'acts' }, action)))
+  })
+  return [...section(title, h('div', { class: 'pets' }, ...cards)), h('p', { class: 'note' }, note ?? '都是用 dsh 做的设计包。下载完会先给你看作者、许可和里面有什么，再决定装不装。')]
+}
+
 // ── the sections ────────────────────────────────────────────────────────────
 
+/** A summary line that leads to its section. */
+function goRow(title: string, note: string, to: Tab, ...controls: Child[]): HTMLElement {
+  return row(title, note, ...controls, h('button', { class: 'link', onclick: () => go(to) }, '设置 ›'))
+}
+
+/**
+ * 总览: who she is and whether she is out; where she is and how big (界面);
+ * what she shows (内容: scene, 编排, opening clip); every other section in
+ * one line with what it is set to, the simple switches right there.
+ */
+function homeTab(view: PetView): Child[] {
+  if (view.empty) {
+    return [
+      card(h('div', { class: 'hero' },
+        h('div', { class: 'avatar big empty' }, '?'),
+        h('div', { style: 'flex:1;min-width:0' }, h('div', { class: 'name' }, '还没有人物'), h('div', { class: 'line' }, '选一套现成的，或者装进朋友发给你的设计包，她就住到你的桌面上了。')),
+        button('装设计包', () => go('her')),
+      )),
+      ...petsSection(view, '选一个开始'),
+    ]
+  }
+  const now = view.characters.find(c => c.active)
+  const brain = view.chat.choice.kind === 'none' ? '没接：只当桌宠，说设计包里写好的话' : view.chat.choice.kind === 'claude-code' ? 'Claude Code' : `API key${view.chat.choice.model === undefined ? '' : `（${view.chat.choice.model}）`}`
+  const voiceName = VOICES.find(v => v.id === view.herVoice.id)?.name ?? view.herVoice.id
+  const first = view.chat.first
+  const scenes = view.scenes
+  const u = view.update
+  return [
+    card(h('div', { class: 'hero' },
+      avatar(view.character?.name ?? '她', true),
+      h('div', { style: 'flex:1;min-width:0' },
+        h('div', { class: 'name' }, view.character?.name ?? ''),
+        now?.line === undefined || now.line === '' ? undefined : h('div', { class: 'line' }, now.line),
+        view.characters.length > 1 ? h('div', { class: 'chips' }, h('span', { class: 'chip' }, `共 ${view.characters.length} 个人物`)) : undefined),
+      h('div', { class: 'ctl' },
+        h('small', { style: 'color:var(--soft)' }, view.off ? '关着' : '在桌面上'),
+        toggle(!view.off, on => void ask(() => window.pet.set({ off: !on })))),
+    )),
+    ...section('她在哪', h('div', { class: 'tiles' },
+      placeTile('浮在桌面上', '在所有窗口上面，可以拖动、可以碰她', view.places.overlay, on => void ask(() => window.pet.set({ overlay: on }))),
+      placeTile('住在壁纸里', '在桌面图标后面，安安静静地待着', view.places.wallpaper, on => void ask(() => window.pet.set({ wallpaper: on }))),
+    )),
+    h('div', { class: 'card', style: 'margin-top:10px' }, row('大小', undefined, seg([['小', 0.7], ['中', 1], ['大', 1.3], ['特大', 1.6]] as const, ([0.7, 1, 1.3, 1.6] as const).reduce((a, b) => Math.abs(view.petScale - b) < Math.abs(view.petScale - a) ? b : a), v => void ask(() => window.pet.set({ petScale: v }))))),
+    ...section('她显示什么', card(
+      scenes === undefined ? undefined : row('场景', scenes.auto ? '她会按设计包里排好的自己换；点一个就先去那里' : '待在你选的场景里',
+        scenes.list.length <= 4
+          ? seg(scenes.list.map(sc => [sc.name, sc.id] as const), scenes.current, id => void ask(() => window.pet.set({ scene: id })))
+          : h('select', { class: 'field', onchange: (event: Event) => void ask(() => window.pet.set({ scene: (event.target as HTMLSelectElement).value })) },
+            ...scenes.list.map(sc => h('option', { value: sc.id, selected: sc.id === scenes.current }, sc.name)))),
+      scenes === undefined ? undefined : row('自动换场景', undefined, toggle(scenes.auto, on => void ask(() => window.pet.set({ sceneAuto: on })))),
+      view.stage.has
+        ? row('按编排来', '设计包里排好的：什么时候显示什么', toggle(view.stage.playing, on => void ask(() => window.pet.set({ stage: on }))))
+        : row('编排', '这个设计包里没有编排'),
+      view.introName === undefined ? undefined : row('开机动画', `「${view.introName}」，${view.intro.when === 'every' ? '每次出场' : '每天第一次'}`, toggle(view.intro.on, on => void ask(() => window.pet.set({ introOn: on })))),
+    )),
+    ...section('其他设置', card(
+      goRow('聊天', `她用谁的脑子：${brain}`, 'chat'),
+      goRow('声音', `${voiceName}，${view.chat.voice ? '说话出声' : '只出字'}${view.listen.state === 'ready' ? '；能听你说话' : ''}`, 'voice', toggle(view.chat.voice, on => void ask(() => window.pet.set({ voice: on })))),
+      goRow('日常', `${first === undefined ? '没接大脑，不会主动说话' : first.on ? `会先开口，一天最多 ${first.perDay} 次` : '不主动说话'}；安静时段 ${clock(view.settings.quietFrom)}–${clock(view.settings.quietTo)}`, 'days',
+        first === undefined ? undefined : toggle(first.on, on => void ask(() => window.pet.set({ firstOn: on })))),
+      goRow('接活', view.loop.on ? '开着' : '关着（实验）', 'work'),
+      goRow('关于', `${view.app.name} ${view.app.version}${u.available === undefined ? '' : `；有新版本 ${u.available.version}`}`, 'about'),
+    )),
+    ...petsSection(view, '现成的宠物'),
+  ]
+}
+
 /** Nobody yet: an empty place for her, and where her 设计包 goes. */
-function nobodyTab(): Child[] {
+function nobodyTab(view: PetView): Child[] {
   return [
     card(h('div', { class: 'hero' },
       h('div', { class: 'avatar big empty' }, '?'),
@@ -264,12 +384,13 @@ function nobodyTab(): Child[] {
         h('div', { class: 'line' }, '这里先空着。装进一个设计包，她就住到你的桌面上了。'),
       ),
     )),
+    ...petsSection(view, '选一个开始'),
     ...section('装一个设计包', dropZone('把她的设计包拖到这里', '.her 或 .zip 文件，朋友发的、作品墙上的或你自己做的。装之前会先给你看里面有什么。')),
   ]
 }
 
 function herTab(view: PetView): Child[] {
-  if (view.empty) return nobodyTab()
+  if (view.empty) return nobodyTab(view)
   const now = view.characters.find(c => c.active)
   const others = view.characters.filter(c => !c.active)
   const design = view.designs.find(d => d.cid === view.character?.cid)
@@ -295,6 +416,7 @@ function herTab(view: PetView): Child[] {
           h('button', { class: 'link', onclick: () => void ask(() => window.pet.use(c.cid)) }, '换成她'),
           h('button', { class: 'link danger', onclick: () => { if (confirm(`移走「${c.name}」？\n不会删除，她会被放进数据文件夹里的 characters/.removed。`)) void ask(() => window.pet.remove(c.cid)) } }, '移走'))),
     ))))),
+    ...petsSection(view, '现成的宠物'),
     ...section('再装一个', dropZone('拖一个设计包进来', '.her 或 .zip；装进来是多一个人物，不会覆盖她')),
     ...(view.designs.length === 0 ? [] : section('装过的设计包', card(...view.designs.map(d => row(`${d.name} ${d.version}`, `作者：${d.author} · 许可：${d.license}${d.homepage === undefined ? '' : ` · ${d.homepage}`}`))))),
   ]
@@ -589,7 +711,7 @@ dark.addEventListener('change', () => { if (last !== undefined) wearColors(last)
 function settingsView(view: PetView): HTMLElement {
   const name = view.character?.name ?? (view.empty ? '还没有人物' : view.app.name)
   const current = TABS.find(t => t.id === tab)!
-  const body = tab === 'her' ? herTab(view) : tab === 'desk' ? deskTab(view) : tab === 'chat' ? chatTab(view) : tab === 'voice' ? voiceTab(view) : tab === 'days' ? daysTab(view) : tab === 'work' ? workTab(view) : aboutTab(view)
+  const body = tab === 'home' ? homeTab(view) : tab === 'her' ? herTab(view) : tab === 'desk' ? deskTab(view) : tab === 'chat' ? chatTab(view) : tab === 'voice' ? voiceTab(view) : tab === 'days' ? daysTab(view) : tab === 'work' ? workTab(view) : aboutTab(view)
   return h('div', { class: 'app' },
     h('div', { class: 'drag' }),
     h('aside', { class: 'side' },

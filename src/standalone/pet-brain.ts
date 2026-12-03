@@ -47,6 +47,7 @@ import type { FrontBrain } from '../engine/front-brain.ts'
 import { Secrets } from '../voice/secrets.ts'
 import { API_KEY_NAME, cleanBrainChoice, PetChat, type BrainChoice } from './pet-chat.ts'
 import { PetListen, type ListenState } from './pet-listen.ts'
+import { PetGallery, type PetEntry } from '../engine/pets.ts'
 
 /** The id the list of characters is built around when nobody has come in yet. */
 const NOBODY = 'nobody'
@@ -120,6 +121,8 @@ export interface PetBrainOptions {
   noVoiceInstall?: boolean
   /** For tests: the voice tool, instead of `<home>/edge-tts` or one this computer already has. */
   edge?: EdgeVoice
+  /** For tests: where the ready-made pets are listed (docs/默认宠物设计.md). */
+  pets?: PetGallery
 }
 
 /** What the small settings window shows. */
@@ -145,6 +148,18 @@ export interface PetState {
   herVoice: HerVoiceView
   /** Her design's colours (the settings window wears them too); null: the app's own. */
   colors: BarColors | null
+  /** Ready-made pets (docs/默认宠物设计.md): the list as last read, which are in already, the one downloading. */
+  pets: PetsView
+}
+
+/** A ready-made pet as the settings window shows it: `cid` when it is in already. */
+export type PetCard = PetEntry & { cid?: string }
+
+export interface PetsView {
+  list: PetCard[]
+  downloading?: { id: string; done: number; total: number }
+  /** The last download that failed, and why. */
+  failed?: { id: string; error: string }
 }
 
 /** Her voice as the settings window shows it. */
@@ -198,6 +213,9 @@ export class PetBrain {
   readonly listen: PetListen
   /** Her voice tool (edge-tts), installed by itself the first time it is needed. */
   private readonly edge: EdgeVoice
+  private readonly pets: PetGallery
+  private petLoad: { id: string; done: number; total: number } | undefined
+  private petFailed: { id: string; error: string } | undefined
   /** Performances asked of the body, waiting for it to say they are done. */
   private readonly pendingActs = new Map<string, (result: { ok: boolean; reason?: string }) => void>()
 
@@ -225,6 +243,7 @@ export class PetBrain {
       examine: () => {},
     })
     this.edge = options.edge ?? new EdgeVoice(join(this.paths.root, 'edge-tts'))
+    this.pets = options.pets ?? new PetGallery({ dir: join(this.paths.root, 'pets'), log: entry => this.log(entry) })
     this.listen = options.listen ?? new PetListen({
       dir: join(this.paths.root, 'listen'),
       ...(options.listenWorker === undefined ? {} : { worker: options.listenWorker }),
@@ -656,6 +675,57 @@ export class PetBrain {
       listen: this.listen.state(),
       herVoice: this.herVoice(),
       colors: this.colors(),
+      pets: this.petsView(),
+    }
+  }
+
+  // ── ready-made pets (docs/默认宠物设计.md) ─────────────────────────────────
+
+  private petsView(): PetsView {
+    const here = new Set(this.characters().map(c => c.cid))
+    const designs = this.designs.installed()
+    const list = this.pets.cached().map(pet => {
+      const cid = designs.find(d => d.id === pet.id && d.cid !== undefined && here.has(d.cid))?.cid
+      return cid === undefined ? pet : { ...pet, cid }
+    })
+    return { list, ...(this.petLoad === undefined ? {} : { downloading: this.petLoad }), ...(this.petFailed === undefined ? {} : { failed: this.petFailed }) }
+  }
+
+  /** Read the list (at most once a day; the window asks when it shows it). */
+  async loadPets(): Promise<void> {
+    await this.pets.list()
+  }
+
+  /** A pet's picture, as a `data:` URL. */
+  petPicture(id: string): Promise<string | undefined> {
+    return this.pets.picture(id)
+  }
+
+  /** Download a pet's `.her` (checked); its bytes go the way of any 设计包 (previewDesign). One at a time. */
+  async downloadPet(id: string): Promise<Uint8Array> {
+    if (this.petLoad !== undefined) throw new Error('正在下载另一套，等它下完')
+    const pet = this.pets.cached().find(p => p.id === id)
+    if (pet === undefined) throw new Error('没有这一套')
+    this.petFailed = undefined
+    this.petLoad = { id, done: 0, total: pet.size }
+    this.options.changed?.()
+    let shown = 0
+    try {
+      return await this.pets.download(id, (done, total) => {
+        this.petLoad = { id, done, total }
+        // The window follows it; not on every chunk.
+        if (done - shown > total / 50 || done === total) {
+          shown = done
+          this.options.changed?.()
+        }
+      })
+    } catch (error) {
+      this.petFailed = { id, error: (error as Error).message }
+      this.log({ event: 'pet-download', id, error: (error as Error).message.slice(0, 200) })
+      throw error
+    } finally {
+      this.petLoad = undefined
+      this.options.changed?.()
     }
   }
 
