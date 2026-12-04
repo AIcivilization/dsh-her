@@ -213,10 +213,16 @@ test('真人桌宠 talking: no brain says how to get one; with one, what you typ
     await new Promise(r => setTimeout(r, 50))
     assert.match(told.find(t => t.startsWith('note'))!, /点了点你的头.*别闹/)
 
-    // Her key goes to where keys are kept, not into her settings.
+    // Her key goes to where keys are kept, one per service, not into her settings.
+    await assert.rejects(brain.setKey('sk-secret'), /不用 API key/)
+    await brain.setBrain({ kind: 'api-key', provider: 'siliconflow' })
     await brain.setKey('sk-secret')
     assert.equal(brain.state().chat.key, true)
     assert.doesNotMatch(readFileSync(join(home, 'pet.json'), 'utf8'), /sk-secret/)
+    assert.equal((JSON.parse(readFileSync(join(home, 'secrets.json'), 'utf8')) as Record<string, string>)['zhenren-api-key-siliconflow'], 'sk-secret')
+    await brain.setBrain({ kind: 'api-key', provider: 'openrouter' })
+    await new Promise(r => setTimeout(r, 50))
+    assert.equal(brain.state().chat.key, false, 'another service, another key')
     her.close()
   } finally {
     await brain.stop()

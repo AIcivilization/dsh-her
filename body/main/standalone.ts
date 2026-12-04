@@ -11,11 +11,12 @@
  * wrong place (inside a zip on Windows, before moving it to 应用程序 on macOS).
  */
 
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { execFile } from 'node:child_process'
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { MAX_DESIGN_BYTES } from '../../src/core/design-pack.ts'
+import { PROVIDERS } from '../../src/engine/brains/providers.ts'
 import type { DesignPreview } from '../../src/engine/design-packs.ts'
 import type { DeskPlaces } from '../../src/protocol/index.ts'
 import { PetBrain, type PetState } from '../../src/standalone/pet-brain.ts'
@@ -216,6 +217,14 @@ export class Standalone {
     ipcMain.handle('pet:update-back', () => answer(() => goBack(this.updates))())
     // Her API key: from the settings window straight to where keys are kept (never into a file of hers or a log).
     ipcMain.handle('pet:key', (_event, key: string) => answer(() => this.brain.setKey(typeof key === 'string' ? key : ''))())
+    // Reading the models and trying the brain take seconds: they go on, and the window follows (changed → refresh).
+    ipcMain.handle('pet:brain-models', () => answer(() => this.brain.loadBrainModels())())
+    ipcMain.handle('pet:brain-try', () => answer(() => this.brain.tryBrain())())
+    // Where to get a key: only the addresses in the list of services, in the user's browser.
+    ipcMain.handle('pet:open-key-page', (_event, id: string) => {
+      const url = PROVIDERS.find(p => p.id === id)?.keyUrl
+      if (url !== undefined) void shell.openExternal(url)
+    })
     // The download takes minutes: it goes on by itself, and the window follows it (changed → refresh).
     ipcMain.handle('pet:listen-install', () => answer(() => { void this.brain.installListen().catch(() => undefined) })())
     ipcMain.handle('pet:listen-remove', () => answer(() => this.brain.removeListen())())

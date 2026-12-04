@@ -307,6 +307,18 @@ function petsSection(view: PetView, title: string, note?: string): Child[] {
 
 // ── the sections ────────────────────────────────────────────────────────────
 
+/** Who she talks with, in a few words. */
+function brainName(chat: PetView['chat']): string {
+  const choice = chat.choice
+  const model = 'model' in choice && choice.model !== undefined ? `（${choice.model.replace(/^\["[^"]*","(.*)"\]$/, '$1')}）` : ''
+  if (choice.kind === 'none') return '没接：只当桌宠，说设计包里写好的话'
+  if (choice.kind === 'claude-code') return `Claude Code${model}`
+  if (choice.kind === 'dsh') return `dsh${model}`
+  if (choice.kind === 'opencode') return `OpenCode${model}`
+  const provider = chat.providers.find(p => p.id === choice.provider)
+  return `${provider?.name ?? '自己填的服务'}${model}${provider?.local === true || chat.key ? '' : '，还没填 key'}`
+}
+
 /** A summary line that leads to its section. */
 function goRow(title: string, note: string, to: Tab, ...controls: Child[]): HTMLElement {
   return row(title, note, ...controls, h('button', { class: 'link', onclick: () => go(to) }, '设置 ›'))
@@ -329,7 +341,7 @@ function homeTab(view: PetView): Child[] {
     ]
   }
   const now = view.characters.find(c => c.active)
-  const brain = view.chat.choice.kind === 'none' ? '没接：只当桌宠，说设计包里写好的话' : view.chat.choice.kind === 'claude-code' ? 'Claude Code' : `API key${view.chat.choice.model === undefined ? '' : `（${view.chat.choice.model}）`}`
+  const brain = brainName(view.chat)
   const voiceName = VOICES.find(v => v.id === view.herVoice.id)?.name ?? view.herVoice.id
   const first = view.chat.first
   const scenes = view.scenes
@@ -362,12 +374,16 @@ function homeTab(view: PetView): Child[] {
         : row('编排', '这个设计包里没有编排'),
       view.introName === undefined ? undefined : row('开机动画', `「${view.introName}」，${view.intro.when === 'every' ? '每次出场' : '每天第一次'}`, toggle(view.intro.on, on => void ask(() => window.pet.set({ introOn: on })))),
     )),
+    ...section('她身上用的是什么', card(
+      goRow('脸和身体', `设计包「${view.character?.name ?? ''}」`, 'her'),
+      goRow('脑子', brain, 'chat'),
+      goRow('嘴', `${voiceName}，${view.chat.voice ? '说话出声' : '只出字'}`, 'voice', toggle(view.chat.voice, on => void ask(() => window.pet.set({ voice: on })))),
+      goRow('耳朵', view.listen.state === 'ready' ? '能听你说话（在这台电脑上识别，声音不上传）' : '还听不见你：在"声音"里下载听你说话', 'voice'),
+      goRow('手', view.loop.on ? '接活开着（实验）：替你跟进事情' : '还没有：以后能把活交给 Claude Code、OpenCode、dsh 去干', 'work'),
+    )),
     ...section('其他设置', card(
-      goRow('聊天', `她用谁的脑子：${brain}`, 'chat'),
-      goRow('声音', `${voiceName}，${view.chat.voice ? '说话出声' : '只出字'}${view.listen.state === 'ready' ? '；能听你说话' : ''}`, 'voice', toggle(view.chat.voice, on => void ask(() => window.pet.set({ voice: on })))),
       goRow('日常', `${first === undefined ? '没接大脑，不会主动说话' : first.on ? `会先开口，一天最多 ${first.perDay} 次` : '不主动说话'}；安静时段 ${clock(view.settings.quietFrom)}–${clock(view.settings.quietTo)}`, 'days',
         first === undefined ? undefined : toggle(first.on, on => void ask(() => window.pet.set({ firstOn: on })))),
-      goRow('接活', view.loop.on ? '开着' : '关着（实验）', 'work'),
       goRow('关于', `${view.app.name} ${view.app.version}${u.available === undefined ? '' : `；有新版本 ${u.available.version}`}`, 'about'),
     )),
     ...petsSection(view, '现成的宠物'),
@@ -453,43 +469,114 @@ function placeTile(title: string, note: string, on: boolean, change: (on: boolea
  * voice. A key typed here goes straight to where keys are kept (the keychain
  * on a Mac); the field is emptied and never shows it again.
  */
+/** The brain whose models were last asked for (reading starts the program or asks the service): asked again only when it changes. */
+let modelsAskedFor: string | undefined
+
+/** "试一下" and what came of it. */
+function tryRow(chat: PetView['chat']): HTMLElement {
+  const tried = chat.tried
+  const result = tried === undefined ? '让她用这个脑子说一句话，看看通不通、要几秒'
+    : tried.running === true ? '正在问……'
+    : tried.ok === true ? h('span', { class: 'ok-text' }, `通了，${((tried.ms ?? 0) / 1000).toFixed(1)} 秒：「${tried.text ?? ''}」`)
+    : h('span', { class: 'bad-text' }, `没通：${tried.error ?? '不知道为什么'}`)
+  return row('试一下', result, button(tried?.running === true ? '问着呢' : '试一下', () => void ask(() => window.pet.tryBrain()), '', tried?.running === true))
+}
+
+/** The model row: a list when it has been read, else a box to type a name in. */
+function modelRow(chat: PetView['chat'], note: string, value: string | undefined, save: (model: string | undefined) => void, own?: string): HTMLElement {
+  const models = chat.models
+  const read = button(models?.loading === true ? '读取中' : '读取列表', () => void ask(() => window.pet.loadBrainModels()), '', models?.loading === true)
+  if (models !== undefined && models.list.length > 0) {
+    const names = new Map(models.list.map(m => [m.value, m.name]))
+    const current = models.current === undefined ? undefined : names.get(models.current) ?? models.current
+    const options = [
+      ...(own === undefined ? [] : [h('option', { value: '', selected: value === undefined }, current === undefined ? own : `${own}（${current}）`)]),
+      ...(value !== undefined && !names.has(value) ? [h('option', { value, selected: true }, value)] : []),
+      ...models.list.map(m => h('option', { value: m.value, selected: m.value === value }, m.name)),
+    ]
+    return row('模型', note, h('select', { class: 'field', style: 'max-width:280px', onchange: (event: Event) => { const v = (event.target as HTMLSelectElement).value; save(v === '' ? undefined : v) } }, ...options), read)
+  }
+  const box = h('input', { type: 'text', value: value ?? '', placeholder: own === undefined ? '模型名' : own, style: 'width:200px', class: 'field',
+    onchange: (event: Event) => { const v = (event.target as HTMLInputElement).value.trim(); save(v === '' ? undefined : v) } })
+  return row('模型', models?.error !== undefined ? h('span', { class: 'bad-text' }, models.error) : note, box, read)
+}
+
 function chatTab(view: PetView): Child[] {
   const chat = view.chat
   const choice = chat.choice
   const set = (next: typeof choice) => void ask(() => window.pet.set({ brain: next }))
+  const brainKey = JSON.stringify([choice.kind, choice.kind === 'api-key' ? choice.provider ?? '' : ''])
+  const autoload = (ready: boolean) => {
+    if (!ready || chat.models !== undefined || modelsAskedFor === brainKey) return
+    modelsAskedFor = brainKey
+    // After this drawing (a click that is still being answered would skip it); the list comes in by itself.
+    setTimeout(() => void window.pet.loadBrainModels().then(draw, () => undefined), 0)
+  }
   const out: Child[] = [
     ...section('她用谁的脑子', h('div', { class: 'tiles' },
       tile('不聊天', '只当桌宠：会动、会被碰、会说设计包里写好的话', choice.kind === 'none', () => set({ kind: 'none' })),
+      tile('dsh', chat.found.dsh ? '用这台电脑上的 dsh 和它里面的模型、账号' : '这台电脑上还没找到 dsh', choice.kind === 'dsh', () => set({ kind: 'dsh' })),
+      tile('OpenCode', chat.found.opencode ? '用 OpenCode 登录好的模型，也有免费的' : '这台电脑上还没找到 OpenCode', choice.kind === 'opencode', () => set({ kind: 'opencode' })),
       tile('Claude Code', chat.claude ? '用这台电脑上已经登录的 Claude Code' : '这台电脑上还没找到 claude', choice.kind === 'claude-code', () => set({ kind: 'claude-code' })),
-      tile('API key', 'DeepSeek，或别的兼容 OpenAI 接口的服务', choice.kind === 'api-key', () => set({ kind: 'api-key' })),
+      tile('API', '硅基流动、OpenRouter、DeepSeek……选一家，填 key', choice.kind === 'api-key', () => set({ kind: 'api-key', provider: chat.providers[0]?.id ?? 'deepseek' })),
     )),
   ]
+  if (choice.kind === 'dsh' || choice.kind === 'opencode') {
+    const found = chat.found[choice.kind]
+    const name = choice.kind === 'dsh' ? 'dsh' : 'OpenCode'
+    autoload(found)
+    out.push(...section(name, card(
+      row(h('span', { class: `status${found ? ' ok' : ''}` }, found ? '找到了' : '没找到'), found
+        ? choice.kind === 'dsh'
+          ? '在这里她只陪你聊天。dsh 自己能不能读写文件、跑命令，照你在 dsh 里的权限设置；它来问的一律不同意'
+          : '在这里她只陪你聊天：OpenCode 改文件、跑命令、上网这些都关掉了，也不读你自己的 OpenCode 配置'
+        : choice.kind === 'dsh' ? '先装好 dsh（DeepSeek Harness），在里面选好模型，再回来' : '先装好 OpenCode 并在终端里登录（opencode auth login），再回来'),
+      found ? modelRow(chat, choice.kind === 'dsh' ? '有的模型要先在 dsh 里填好 key 或登录，选了以后点"试一下"' : '名字带 Free 的是免费的', choice.model, m => set({ kind: choice.kind, ...(m === undefined ? {} : { model: m }) }), `${name} 自己的默认`) : undefined,
+      found ? tryRow(chat) : undefined,
+    )))
+  }
   if (choice.kind === 'claude-code') {
     out.push(...section('Claude Code', card(
       row(h('span', { class: `status${chat.claude ? ' ok' : ''}` }, chat.claude ? '找到了' : '没找到'), chat.claude
         ? '它的工具都关掉了，她只能聊天，碰不到你的文件。登录过期时她会告诉你'
         : '先装好 Claude Code 并在终端里登录（运行 claude），再回来'),
       row('模型', undefined, seg([['默认', ''], ['Haiku', 'haiku'], ['Sonnet', 'sonnet'], ['Opus', 'opus']] as const, choice.model ?? '', m => set(m === '' ? { kind: 'claude-code' } : { kind: 'claude-code', model: m }))),
+      chat.claude ? tryRow(chat) : undefined,
     )))
   }
   if (choice.kind === 'api-key') {
-    const text = (value: string, placeholder: string, save: (v: string) => void) => h('input', {
-      type: 'text', value, placeholder, style: 'width:240px', class: 'field',
-      onchange: (event: Event) => save((event.target as HTMLInputElement).value.trim()),
-    })
-    const key = h('input', { type: 'password', placeholder: chat.key ? '已经存好了（填新的就换掉）' : 'sk-…', style: 'width:200px', autocomplete: 'off' })
-    out.push(...section('服务', card(
-      row('服务地址', '兼容 OpenAI 接口的都行；不填就是 DeepSeek', text(choice.base ?? '', 'https://api.deepseek.com/v1', v => set({ kind: 'api-key', ...(v === '' ? {} : { base: v }), ...(choice.model === undefined ? {} : { model: choice.model }) }))),
-      row('模型', undefined, text(choice.model ?? '', 'deepseek-chat', v => set({ kind: 'api-key', ...(choice.base === undefined ? {} : { base: choice.base }), ...(v === '' ? {} : { model: v }) }))),
-      row(h('span', { class: `status${chat.key ? ' ok' : ''}` }, chat.key ? 'API key 已存好' : 'API key'), '存在系统钥匙串里（Windows：只有你能读的文件），不会写进她的文件，也不会发到别处',
+    const provider = chat.providers.find(p => p.id === choice.provider)
+    const custom = provider === undefined
+    const pick = (id: string) => set({ kind: 'api-key', provider: id })
+    out.push(...section('用哪家', h('div', { class: 'tiles' },
+      ...chat.providers.map(p => tile(p.recommended === undefined ? p.name : `${p.name} · ${p.recommended}`, p.line, choice.provider === p.id, () => pick(p.id))),
+      tile('自己填', '别的兼容 OpenAI 接口的服务：填地址、模型和 key', custom, () => set({ kind: 'api-key', provider: 'custom' })),
+    )))
+    const keyRow = () => {
+      const key = h('input', { type: 'password', placeholder: chat.key ? '已经存好了（填新的就换掉）' : '粘贴 key', style: 'width:200px', autocomplete: 'off' })
+      return row(h('span', { class: `status${chat.key ? ' ok' : ''}` }, chat.key ? 'API key 已存好' : 'API key'),
+        h('span', {}, '每家的 key 分开存，存在系统钥匙串里（Windows：只有你能读的文件），只发给这一家。',
+          provider?.keyUrl === undefined ? undefined : h('button', { class: 'link', onclick: () => void window.pet.openKeyPage(provider.id) }, ' 去哪拿 key ›')),
         key,
-        button('保存', () => { const value = key.value; key.value = ''; if (value.trim() !== '') void ask(() => window.pet.setKey(value)) }),
-        chat.key ? h('button', { class: 'link danger', onclick: () => { if (confirm('删掉存着的 API key？')) void ask(() => window.pet.setKey('')) } }, '删掉') : undefined),
+        button('保存', () => { const value = key.value; key.value = ''; if (value.trim() !== '') void ask(async () => { const next = await window.pet.setKey(value); modelsAskedFor = undefined; return next }) }),
+        chat.key ? h('button', { class: 'link danger', onclick: () => { if (confirm('删掉存着的这家的 API key？')) void ask(() => window.pet.setKey('')) } }, '删掉') : undefined)
+    }
+    const local = provider?.local === true
+    autoload(local || chat.key || choice.provider === 'openrouter')
+    const keep = (m: string | undefined) => set({ kind: 'api-key', ...(choice.provider === undefined ? {} : { provider: choice.provider }), ...(choice.base === undefined ? {} : { base: choice.base }), ...(m === undefined ? {} : { model: m }) })
+    out.push(...section(custom ? '自己填' : provider.name, card(
+      custom ? row('服务地址', '兼容 OpenAI 接口的都行；不填就是 DeepSeek', h('input', {
+        type: 'text', value: choice.base ?? '', placeholder: 'https://api.deepseek.com/v1', style: 'width:240px', class: 'field',
+        onchange: (event: Event) => { const v = (event.target as HTMLInputElement).value.trim(); set({ kind: 'api-key', provider: 'custom', ...(v === '' ? {} : { base: v }), ...(choice.model === undefined ? {} : { model: choice.model }) }) },
+      })) : undefined,
+      local ? row('不用 key', '在这台电脑上跑，说的话不出这台电脑') : keyRow(),
+      modelRow(chat, local ? '这台电脑上装了的模型' : '选一个快、会用工具的聊天模型；会先"思考"的模型开口慢', choice.model, keep),
+      tryRow(chat),
     )))
   }
   if (choice.kind !== 'none') {
     out.push(...section('她的声音和听你说话', card(row('在"声音"里', '选她的声音、语速，打开听你说话', button('去看看', () => go('voice'))))))
-    out.push(h('p', { class: 'note' }, '她每说一句都算在你的 Claude 或 API 账号上。各家更建议经常自动用的场合用 API key；个人订阅的额度主要是给人自己用的。'))
+    out.push(h('p', { class: 'note' }, '她每说一句都算在你自己的 dsh、OpenCode、Claude 或 API 账号上（免费模型除外）。各家更建议经常自动用的场合用 API key；个人订阅的额度主要是给人自己用的。'))
   }
   return out
 }

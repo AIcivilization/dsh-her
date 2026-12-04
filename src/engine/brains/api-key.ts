@@ -35,6 +35,8 @@ export interface ApiKeyOptions {
   base?: string
   model?: string
   key: () => Promise<string | undefined>
+  /** A service on this computer that wants no key (Ollama, LM Studio). */
+  keyless?: boolean
   /** Where the conversation is kept. */
   historyFile: string
   prompt: () => string
@@ -120,12 +122,12 @@ export class ApiKeyBrain implements FrontBrain {
 
   /** One answer outside the conversation, not streamed. */
   async complete(system: string, user: string, maxTokens: number): Promise<string> {
-    const key = await this.options.key()
-    if (key === undefined || key === '') throw new Error('还没有填 API key：在设置里填一个')
+    const key = this.options.keyless === true ? undefined : await this.options.key()
+    if (this.options.keyless !== true && (key === undefined || key === '')) throw new Error('还没有填 API key：在设置里填一个')
     const url = `${this.base}/chat/completions`
     const res = await (this.options.fetch ?? fetch)(url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+      headers: { 'content-type': 'application/json', ...(key === undefined ? {} : { authorization: `Bearer ${key}` }) },
       body: JSON.stringify({ model: this.options.model ?? DEFAULT_MODEL, max_tokens: maxTokens, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
       signal: AbortSignal.timeout(45_000),
     }).catch((error: Error) => { throw new Error(explain(url, error)) })
@@ -160,8 +162,8 @@ export class ApiKeyBrain implements FrontBrain {
   }
 
   private async reply(history: { id: string; messages: Message[] }): Promise<void> {
-    const key = await this.options.key()
-    if (key === undefined || key === '') throw new Error('还没有填 API key：在设置里填一个')
+    const key = this.options.keyless === true ? undefined : await this.options.key()
+    if (this.options.keyless !== true && (key === undefined || key === '')) throw new Error('还没有填 API key：在设置里填一个')
     const abort = new AbortController()
     this.abort = abort
     const tools = this.options.tools()
@@ -169,7 +171,7 @@ export class ApiKeyBrain implements FrontBrain {
       const url = `${this.base}/chat/completions`
       const res = await (this.options.fetch ?? fetch)(url, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, accept: 'text/event-stream' },
+        headers: { 'content-type': 'application/json', ...(key === undefined ? {} : { authorization: `Bearer ${key}` }), accept: 'text/event-stream' },
         body: JSON.stringify({
           model: this.options.model ?? DEFAULT_MODEL,
           stream: true,

@@ -43,11 +43,45 @@ import { parseSkin } from '../core/skin.ts'
 import { readZip } from '../core/zip.ts'
 import { BrainServer, type BodyClient, type Discovery } from '../server/brain-server.ts'
 import { findClaude } from '../engine/brains/claude-code.ts'
+import { findAcp, listAcpModels } from '../engine/brains/acp.ts'
+import { keyNameOf, listModels, pickModel, PROVIDERS, providerOf } from '../engine/brains/providers.ts'
 import type { FrontBrain } from '../engine/front-brain.ts'
 import { Secrets } from '../voice/secrets.ts'
-import { API_KEY_NAME, cleanBrainChoice, PetChat, type BrainChoice } from './pet-chat.ts'
+import { baseOf, cleanBrainChoice, makeBrain, PetChat, type BrainChoice } from './pet-chat.ts'
 import { PetListen, type ListenState } from './pet-listen.ts'
 import { PetGallery, type PetEntry } from '../engine/pets.ts'
+
+/** The models the chosen brain offers (read when the settings window asks), for the choice they were read for. */
+export interface BrainModels {
+  for: string
+  list: Array<{ value: string; name: string }>
+  current?: string
+  loading?: boolean
+  error?: string
+}
+
+/** "试一下": one sentence from the chosen brain, how long it took, or why not. */
+export interface BrainTry {
+  for: string
+  running?: boolean
+  ok?: boolean
+  ms?: number
+  text?: string
+  error?: string
+}
+
+/** A service in the settings window's list. */
+export interface ProviderView {
+  id: string
+  name: string
+  line: string
+  keyUrl?: string
+  recommended?: string
+  local?: boolean
+}
+
+/** Which brain a choice is (its model aside): what models and a try were for. */
+export const brainKey = (choice: BrainChoice): string => JSON.stringify([choice.kind, choice.kind === 'api-key' ? choice.provider ?? '' : '', choice.kind === 'api-key' && providerOf(choice.provider) === undefined ? choice.base ?? '' : ''])
 
 /** The id the list of characters is built around when nobody has come in yet. */
 const NOBODY = 'nobody'
@@ -141,7 +175,19 @@ export interface PetState {
   introName?: string
   bodies: number
   /** Talking with her: the brain chosen, whether Claude Code is on this computer, whether a key is kept. */
-  chat: { choice: BrainChoice; claude: boolean; key: boolean; voice: boolean; first?: FirstView }
+  chat: {
+    choice: BrainChoice
+    claude: boolean
+    /** dsh and OpenCode found on this computer. */
+    found: { dsh: boolean; opencode: boolean }
+    /** A key kept for the service chosen. */
+    key: boolean
+    voice: boolean
+    first?: FirstView
+    providers: ProviderView[]
+    models?: BrainModels
+    tried?: BrainTry
+  }
   /** Hearing you: downloaded or not, how far, ready. */
   listen: ListenState
   /** Her voice: which Edge voice, how fast, and whether the tool that speaks is there yet. */
@@ -209,7 +255,10 @@ export class PetBrain {
   /** Talking with her, while a brain is chosen and someone is here. */
   private chat: PetChat | undefined
   private readonly secrets: Secrets
-  private hasKey = false
+  /** Whether a key is kept, by where it is kept. */
+  private readonly keys = new Map<string, boolean>()
+  private brainModels: BrainModels | undefined
+  private brainTry: BrainTry | undefined
   readonly listen: PetListen
   /** Her voice tool (edge-tts), installed by itself the first time it is needed. */
   private readonly edge: EdgeVoice
@@ -231,7 +280,7 @@ export class PetBrain {
     this.pixels = new Pixels(this.paths.root)
     this.settings = cleanPet(this.readJson('pet.json'))
     this.secrets = options.secrets ?? new Secrets(this.paths.root)
-    void this.secrets.has(API_KEY_NAME).then(has => { this.hasKey = has }, () => undefined)
+    this.checkKey()
     this.designs = new DesignPacks({
       home: this.paths.root, charactersDir: this.paths.characters, version: options.version,
       library: this.library, skins: new Skins(this.paths.root), people: this.people,
@@ -671,7 +720,7 @@ export class PetBrain {
       intro: this.intro(),
       ...this.introName(),
       bodies: this.server?.bodies.length ?? 0,
-      chat: { choice: this.settings.brain, claude: findClaude() !== undefined, key: this.hasKey, voice: this.settings.voice, ...this.firstView() },
+      chat: this.chatView(),
       listen: this.listen.state(),
       herVoice: this.herVoice(),
       colors: this.colors(),
@@ -815,16 +864,128 @@ export class PetBrain {
 
   /** Who she talks with; the conversation so far is kept by each brain. */
   async setBrain(choice: BrainChoice): Promise<void> {
-    this.saveSettings({ brain: cleanBrainChoice(choice) })
+    const brain = cleanBrainChoice(choice)
+    this.saveSettings({ brain })
+    this.checkKey()
     const chat = this.chat
     this.chat = undefined
     await chat?.dispose()
   }
 
-  /** Keep her API key (empty: forget it). Never logged, never in a file anyone else can read. */
+  /** Where the chosen service's key is kept (none: no key for this brain). */
+  private keyName(): string | undefined {
+    const choice = this.settings.brain
+    return choice.kind === 'api-key' && providerOf(choice.provider)?.local !== true ? keyNameOf(choice.provider) : undefined
+  }
+
+  /** Find out (once per service) whether its key is kept. */
+  private checkKey(): void {
+    const name = this.keyName()
+    if (name === undefined || this.keys.has(name)) return
+    void this.secrets.has(name).then(has => {
+      this.keys.set(name, has)
+      this.options.changed?.()
+    }, () => undefined)
+  }
+
+  /** Keep the chosen service's API key (empty: forget it). Never logged, never in a file anyone else can read. */
   async setKey(key: string): Promise<void> {
-    await this.secrets.set(API_KEY_NAME, key)
-    this.hasKey = key.trim() !== ''
+    const name = this.keyName()
+    if (name === undefined) throw new Error('这个脑子不用 API key')
+    await this.secrets.set(name, key)
+    this.keys.set(name, key.trim() !== '')
+    // A new key may see other models, or answer where the old one did not.
+    this.brainModels = undefined
+    this.brainTry = undefined
+  }
+
+  private chatView(): PetState['chat'] {
+    const choice = this.settings.brain
+    const key = brainKey(choice)
+    const name = this.keyName()
+    return {
+      choice,
+      claude: findClaude() !== undefined,
+      found: { dsh: findAcp('dsh') !== undefined, opencode: findAcp('opencode') !== undefined },
+      key: name === undefined ? false : this.keys.get(name) === true,
+      voice: this.settings.voice,
+      ...this.firstView(),
+      providers: PROVIDERS.map(p => ({ id: p.id, name: p.name, line: p.line, ...(p.keyUrl === undefined ? {} : { keyUrl: p.keyUrl }), ...(p.recommended === undefined ? {} : { recommended: p.recommended }), ...(p.local === true ? { local: true } : {}) })),
+      ...(this.brainModels?.for === key ? { models: this.brainModels } : {}),
+      ...(this.brainTry?.for === key ? { tried: this.brainTry } : {}),
+    }
+  }
+
+  /**
+   * Read the models the chosen brain offers (dsh and OpenCode: from the
+   * program; a service: its list). Goes on after this answers. When no model
+   * is chosen yet for a service, a quick one is chosen.
+   */
+  loadBrainModels(): void {
+    const choice = this.settings.brain
+    const key = brainKey(choice)
+    if (this.brainModels?.for === key && this.brainModels.loading === true) return
+    this.brainModels = { for: key, list: [], loading: true }
+    this.options.changed?.()
+    const done = (models: BrainModels) => {
+      if (brainKey(this.settings.brain) !== key) return
+      this.brainModels = models
+      this.options.changed?.()
+    }
+    const read = async (): Promise<BrainModels> => {
+      if (choice.kind === 'dsh' || choice.kind === 'opencode') {
+        const { models, current } = await listAcpModels({ program: choice.kind, cwd: join(this.paths.root, 'room') })
+        return { for: key, list: models, ...(current === undefined ? {} : { current }) }
+      }
+      if (choice.kind === 'api-key') {
+        const provider = providerOf(choice.provider)
+        const name = this.keyName()
+        const secret = name === undefined ? undefined : await this.secrets.get(name)
+        if (name !== undefined && secret === undefined && choice.provider !== 'openrouter') throw new Error('先填好 API key，再读模型列表')
+        const models = await listModels(baseOf(choice), secret)
+        if (models.length === 0) throw new Error(provider?.local === true ? '这台电脑上的模型服务开着，但里面还没有模型' : '这个服务没有给出模型列表，可以自己填模型名')
+        // Nothing chosen yet: start with a quick one.
+        if (choice.model === undefined) {
+          const picked = pickModel(provider, models)
+          if (picked !== undefined) await this.setBrain({ ...choice, model: picked })
+        }
+        return { for: key, list: models.map(m => ({ value: m, name: m })) }
+      }
+      return { for: key, list: [] }
+    }
+    void read().then(done, error => {
+      this.log({ event: 'brain-models', error: (error as Error).message.slice(0, 200) })
+      done({ for: key, list: [], error: (error as Error).message })
+    })
+  }
+
+  /** "试一下": one sentence from the chosen brain, outside her conversation. Goes on after this answers. */
+  tryBrain(): void {
+    const choice = this.settings.brain
+    const key = brainKey(choice)
+    if (this.brainTry?.for === key && this.brainTry.running === true) return
+    this.brainTry = { for: key, running: true }
+    this.options.changed?.()
+    const room = join(this.paths.root, 'try')
+    const brain = makeBrain(choice, {
+      dir: room, secrets: this.secrets, prompt: () => '', context: () => '', tools: () => [],
+      events: { start: () => {}, sentence: () => {}, end: () => {} }, log: entry => this.log(entry),
+    })
+    const name = this.someone() ? this.current().character.name : ''
+    const started = this.now()
+    const finish = (tried: Omit<BrainTry, 'for'>) => {
+      void brain?.dispose()
+      if (brainKey(this.settings.brain) !== key) return
+      this.brainTry = { for: key, ...tried, ms: this.now() - started }
+      this.log({ event: 'brain-try', kind: choice.kind, ok: tried.ok === true, ms: this.now() - started, ...(tried.error === undefined ? {} : { error: tried.error.slice(0, 200) }) })
+      this.options.changed?.()
+    }
+    if (brain?.complete === undefined) {
+      finish({ ok: false, error: '还没选脑子' })
+      return
+    }
+    brain.complete(`你是${name === '' ? '一只住在桌面上的小宠物' : `「${name}」`}，说话简短亲切。`, '用一句话跟对方打个招呼，不超过二十个字。', 120)
+      .then(text => finish({ ok: true, text: text.slice(0, 200) }), error => finish({ ok: false, error: (error as Error).message }))
   }
 
   // ── the loop's cards (her-channel.ts) ──────────────────────────────────

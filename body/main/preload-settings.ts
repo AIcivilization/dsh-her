@@ -21,6 +21,12 @@ export interface PetBridge {
   goBack(): Promise<PetView>
   /** Keep her API key (empty: forget it). */
   setKey(key: string): Promise<PetView>
+  /** Read the models the chosen brain offers (goes on after this answers). */
+  loadBrainModels(): Promise<PetView>
+  /** One sentence from the chosen brain (goes on after this answers). */
+  tryBrain(): Promise<PetView>
+  /** Open where to get a service's key, in the browser. */
+  openKeyPage(id: string): Promise<void>
   /** Have her say something of her own now. */
   tryFirst(): Promise<PetView>
   /** One sentence out loud in this voice; `audio` (MP3) when the window should play it itself (she is not on the desktop to say it). */
@@ -52,6 +58,9 @@ const bridge: PetBridge = {
   getUpdate: () => ipcRenderer.invoke('pet:update-get'),
   goBack: () => ipcRenderer.invoke('pet:update-back'),
   setKey: key => ipcRenderer.invoke('pet:key', key),
+  loadBrainModels: () => ipcRenderer.invoke('pet:brain-models'),
+  tryBrain: () => ipcRenderer.invoke('pet:brain-try'),
+  openKeyPage: id => ipcRenderer.invoke('pet:open-key-page', id),
   tryFirst: () => ipcRenderer.invoke('pet:first-try'),
   tryVoice: id => ipcRenderer.invoke('pet:voice-try', id),
   installListen: () => ipcRenderer.invoke('pet:listen-install'),
