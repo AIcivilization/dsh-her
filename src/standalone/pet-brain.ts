@@ -49,6 +49,8 @@ import type { FrontBrain } from '../engine/front-brain.ts'
 import { Secrets } from '../voice/secrets.ts'
 import { baseOf, cleanBrainChoice, makeBrain, PetChat, type BrainChoice } from './pet-chat.ts'
 import { PetListen, type ListenState } from './pet-listen.ts'
+import { cleanHands, type HandsSettings } from './hands.ts'
+import type { HerTool } from '../engine/her-tools.ts'
 import { PetGallery, type PetEntry } from '../engine/pets.ts'
 
 /** The models the chosen brain offers (read when the settings window asks), for the choice they were read for. */
@@ -839,6 +841,7 @@ export class PetBrain {
       off: () => this.settings.off,
       bodyHere: () => (this.server?.bodies.length ?? 0) > 0,
       listening: () => this.listen.ready,
+      hands: () => this.handTools?.() ?? [],
       edge: this.edge,
       log: entry => this.log(entry),
       ...(this.options.chatBrain === undefined ? {} : { brain: this.options.chatBrain }),
@@ -1094,6 +1097,24 @@ export class PetBrain {
 
   setLoop(on: boolean): void {
     this.saveSettings({ loop: on })
+  }
+
+  /** Her hands and the places they work in (hands.ts), kept in `hands.json`. */
+  handsSettings(): HandsSettings {
+    return cleanHands(this.readJson('hands.json'))
+  }
+
+  setHandsSettings(next: HandsSettings): HandsSettings {
+    const clean = cleanHands(next)
+    writeFileSync(join(this.paths.root, 'hands.json'), `${JSON.stringify(clean, null, 2)}\n`)
+    return clean
+  }
+
+  private handTools: (() => HerTool[]) | undefined
+
+  /** Her hands' tools, given by whoever runs the loop (main/standalone.ts). */
+  setHandTools(tools: () => HerTool[]): void {
+    this.handTools = tools
   }
 
   /** Look at a 设计包: nothing is written but the zip, kept for `installDesign`. */

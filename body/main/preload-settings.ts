@@ -4,6 +4,8 @@ import type { PetChange, PetView } from './standalone.ts'
 
 export interface PetBridge {
   state(): Promise<PetView>
+  /** A folder for her hands to work in, from the system's dialog. */
+  addPlace(): Promise<PetView>
   /** Choose a 设计包 with the system's file dialog and look at it. */
   pick(): Promise<PetView>
   /** Look at a 设计包 dropped on the window. */
@@ -48,6 +50,7 @@ export interface PetBridge {
 const bridge: PetBridge = {
   state: () => ipcRenderer.invoke('pet:state'),
   pick: () => ipcRenderer.invoke('pet:pick'),
+  addPlace: () => ipcRenderer.invoke('pet:place-add'),
   drop: file => ipcRenderer.invoke('pet:open', webUtils.getPathForFile(file)),
   install: () => ipcRenderer.invoke('pet:install'),
   dismiss: () => ipcRenderer.invoke('pet:dismiss'),

@@ -25,6 +25,7 @@ import type { BrainChoice } from '../../src/standalone/pet-chat.ts'
 import { FIRST_CHECK_AFTER_MS, PlayerUpdates, type UpdateState } from '../../src/standalone/player-update.ts'
 import { Autoloop, type AutoloopState } from '../../src/standalone/autoloop.ts'
 import { cardWords, HerChannel, type Card } from '../../src/standalone/her-channel.ts'
+import { findHands, HAND_IDS, Hands, newPlaceId, writeHandRules, type HandAccess, type HandId, type HandsSettings } from '../../src/standalone/hands.ts'
 import { cannotReplace, goBack, replaceWith } from './update.ts'
 import { PACKAGED } from './packaged.ts'
 import { DESIGN_FILE, translocated } from './standalone-where.ts'
@@ -103,6 +104,8 @@ export interface PetView extends PetState {
   loop: AutoloopState & { on: boolean }
   /** Its questions waiting for your answer. */
   cards: Card[]
+  /** Her hands (hands.ts): which are on this computer, which she may use and how far, where they work, what she handed over. */
+  hands: HandsSettings & { found: Record<HandId, boolean>; own: boolean; jobs: Array<{ task: string; place: string; hand: HandId; at: string }> }
   /** Updates: what was found, the download under way, why this copy cannot replace itself. */
   update: UpdateState & { progress?: { done: number; total: number }; busy: boolean; cannot?: string }
   /** What just went wrong, in words. */
@@ -135,6 +138,11 @@ export interface PetChange {
   /** She takes on work (agent-autoloop); and which one, when the user was asked. */
   loop?: boolean
   loopUse?: 'own' | 'bundled'
+  /** A hand on or off, how far it may go; the main one. */
+  hand?: { id: HandId; on?: boolean; access?: HandAccess }
+  mainHand?: HandId
+  /** Stop working in a place (its folder is left as it is). */
+  removePlace?: string
   /** Switch her off or bring her back. */
   off?: boolean
   /** Go to a scene of her look; change scenes by herself or not. */
@@ -151,6 +159,8 @@ export class Standalone {
   readonly loop: Autoloop
   /** She is the loop's channel: its cards come to her. */
   readonly channel: HerChannel
+  /** Her hands: jobs handed to the loop (hands.ts). */
+  readonly hands: Hands
   private updateTimer: NodeJS.Timeout | undefined
   private readonly hooks: BodyHooks
   private readonly version = petVersion()
@@ -189,6 +199,14 @@ export class Standalone {
       log,
     })
     this.brain.setCards({ meant: text => this.channel.meant(text), answer: (id, choice) => this.channel.answer(id, choice) })
+    this.hands = new Hands({
+      home,
+      settings: () => this.brain.handsSettings(),
+      access: () => this.loop.sourceAccess(),
+      why: () => this.noHandsWhy(),
+      log,
+    })
+    this.brain.setHandTools(() => this.hands.tools())
     const answer = <T>(work: () => T | Promise<T>) => async (): Promise<PetView> => {
       this.error = undefined
       try {
@@ -201,6 +219,7 @@ export class Standalone {
     }
     ipcMain.handle('pet:state', () => this.view())
     ipcMain.handle('pet:pick', () => answer(() => this.pick())())
+    ipcMain.handle('pet:place-add', () => answer(() => this.addPlace())())
     ipcMain.handle('pet:open', (_event, path: string) => answer(() => this.look(path))())
     ipcMain.handle('pet:dismiss', () => answer(() => { this.pending = undefined })())
     ipcMain.handle('pet:install', () => answer(async () => {
@@ -285,6 +304,38 @@ export class Standalone {
   private async startLoop(): Promise<void> {
     await this.loop.start()
     if (this.loop.channelAccess() !== undefined) this.channel.start()
+    this.writeHands()
+  }
+
+  /** Her part of the rules of ours, after a change to her hands or places (theirs is not touched). */
+  private writeHands(): void {
+    if (this.loop.state().kind !== 'bundled') return
+    try {
+      writeHandRules(this.loop.rulesFile, this.brain.handsSettings(), findHands())
+    } catch (error) {
+      this.log({ event: 'hand-rules', error: (error as Error).message.slice(0, 200) })
+    }
+  }
+
+  /** Why she cannot hand a job over now, for her to say. */
+  private noHandsWhy(): string {
+    const state = this.loop.state()
+    if (!this.brain.state().settings.loop) return '手还没打开：请对方在设置 → 手 里打开。'
+    if (state.kind === 'own') return '对方用的是自己装的 agent-autoloop，她派活要在那边的规则里加上来源 her，现在还派不了。'
+    if (state.kind === 'none') return `手用不了：${state.why}`
+    return '派活的地方还没准备好，过一会儿再试。'
+  }
+
+  /** A folder for her hands to work in, chosen in the system's dialog. */
+  private async addPlace(): Promise<void> {
+    const choice = await dialog.showOpenDialog({ title: '选一个让她的手干活的文件夹', buttonLabel: '就在这里', properties: ['openDirectory', 'createDirectory'] })
+    const path = choice.filePaths[0]
+    if (choice.canceled || path === undefined) return
+    const settings = this.brain.handsSettings()
+    if (settings.places.some(p => p.path === path)) return
+    const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path
+    this.brain.setHandsSettings({ ...settings, places: [...settings.places, { id: newPlaceId(settings.places), name, path }] })
+    this.writeHands()
   }
 
   /** A question answered from her tray menu: sent back, and she says what you chose. */
@@ -315,6 +366,15 @@ export class Standalone {
       },
       loop: { ...this.loop.state(), on: this.brain.state().settings.loop },
       cards: this.channel.waiting(),
+      hands: (() => {
+        const found = findHands()
+        return {
+          ...this.brain.handsSettings(),
+          found: Object.fromEntries(HAND_IDS.map(id => [id, found[id] !== undefined])) as Record<HandId, boolean>,
+          own: this.loop.state().kind === 'own',
+          jobs: this.hands.jobs().slice(-5).reverse().map(({ task, place, hand, at }) => ({ task, place, hand, at })),
+        }
+      })(),
       update: {
         ...this.updates.state(),
         ...(this.updates.progress === undefined ? {} : { progress: this.updates.progress }),
@@ -359,6 +419,23 @@ export class Standalone {
       if (this.loop.channelAccess() !== undefined) this.channel.start()
     }
     if (change.stage !== undefined) await this.brain.playStage(change.stage)
+    if (change.hand !== undefined || change.mainHand !== undefined || change.removePlace !== undefined) {
+      const settings = this.brain.handsSettings()
+      const next: HandsSettings = { ...settings, hands: { ...settings.hands } }
+      if (change.hand !== undefined && HAND_IDS.includes(change.hand.id)) {
+        const was = settings.hands[change.hand.id] ?? { on: false, access: 'edit' as HandAccess }
+        next.hands[change.hand.id] = { on: change.hand.on ?? was.on, access: change.hand.access ?? was.access }
+        // The first hand switched on is the main one.
+        if (next.main === undefined && change.hand.on === true) next.main = change.hand.id
+      }
+      if (change.mainHand !== undefined) next.main = change.mainHand
+      if (change.removePlace !== undefined) {
+        if (settings.places.length <= 1) throw new Error('至少要留一个干活的地方')
+        next.places = settings.places.filter(p => p.id !== change.removePlace)
+      }
+      this.brain.setHandsSettings(next)
+      this.writeHands()
+    }
   }
 
   /** Look at a 设计包 file: nothing is put in until it is confirmed in the window. */

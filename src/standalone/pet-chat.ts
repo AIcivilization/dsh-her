@@ -88,6 +88,8 @@ export interface PetChatDeps {
   bodyHere: () => boolean
   /** She can hear you (pet-listen.ts): her talk bar shows the hold-to-talk button. */
   listening: () => boolean
+  /** Her hands' tools (hands.ts), when she has hands: handing a job over, and how the jobs are going. */
+  hands?: () => HerTool[]
   log: (entry: Record<string, unknown>) => void
   /** Her Edge voice tool (kept by the pet brain, so the settings window can show it). */
   edge: EdgeVoice
@@ -237,7 +239,7 @@ export class PetChat {
     const common = {
       prompt: () => this.prompt(),
       context: () => this.context(),
-      tools: () => herTools({ playAction: this.deps.playAction, memory: this.memory }),
+      tools: () => [...herTools({ playAction: this.deps.playAction, memory: this.memory }), ...(this.deps.hands?.() ?? [])],
       events: this.conv.events,
       log: this.deps.log,
     }

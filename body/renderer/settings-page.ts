@@ -75,7 +75,7 @@ const TABS: Array<{ id: Tab; label: string; icon: keyof typeof ICONS; title: str
   { id: 'chat', label: '聊天', icon: 'chat', title: '聊天', lead: '给她接一个大脑，她就能和你说话' },
   { id: 'voice', label: '声音', icon: 'voice', title: '声音', lead: '她用什么声音说话，能不能听见你' },
   { id: 'days', label: '日常', icon: 'days', title: '日常', lead: '她什么时候主动找你，什么时候安静' },
-  { id: 'work', label: '接活', icon: 'work', title: '接活', lead: '实验：她在后台替你跟进事情，拿不准才来问你' },
+  { id: 'work', label: '手', icon: 'work', title: '手', lead: '她把你交代的活交给这台电脑上的 Claude Code、OpenCode、dsh、Codex 去干，干完告诉你；拿不准才来问你' },
   { id: 'about', label: '关于', icon: 'about', title: '关于', lead: '这个程序：开机启动、更新、版本' },
 ]
 let tab: Tab = (() => {
@@ -307,6 +307,13 @@ function petsSection(view: PetView, title: string, note?: string): Child[] {
 
 // ── the sections ────────────────────────────────────────────────────────────
 
+/** Her hands, in a few words. */
+function handsLine(view: PetView): string {
+  if (!view.loop.on) return '没开：打开以后她能把活交给 Claude Code、OpenCode、dsh、Codex 去干'
+  const on = (['claude', 'opencode', 'dsh', 'codex'] as const).filter(id => view.hands.hands[id]?.on === true && view.hands.found[id])
+  return on.length === 0 ? '开着，但还没选交给谁' : `${on.map(id => HAND_LABEL[id]).join('、')}，在${view.hands.places.map(p => `「${p.name}」`).join('、')}`
+}
+
 /** Who she talks with, in a few words. */
 function brainName(chat: PetView['chat']): string {
   const choice = chat.choice
@@ -379,7 +386,7 @@ function homeTab(view: PetView): Child[] {
       goRow('脑子', brain, 'chat'),
       goRow('嘴', `${voiceName}，${view.chat.voice ? '说话出声' : '只出字'}`, 'voice', toggle(view.chat.voice, on => void ask(() => window.pet.set({ voice: on })))),
       goRow('耳朵', view.listen.state === 'ready' ? '能听你说话（在这台电脑上识别，声音不上传）' : '还听不见你：在"声音"里下载听你说话', 'voice'),
-      goRow('手', view.loop.on ? '接活开着（实验）：替你跟进事情' : '还没有：以后能把活交给 Claude Code、OpenCode、dsh 去干', 'work'),
+      goRow('手', handsLine(view), 'work'),
     )),
     ...section('其他设置', card(
       goRow('日常', `${first === undefined ? '没接大脑，不会主动说话' : first.on ? `会先开口，一天最多 ${first.perDay} 次` : '不主动说话'}；安静时段 ${clock(view.settings.quietFrom)}–${clock(view.settings.quietTo)}`, 'days',
@@ -722,22 +729,64 @@ function daysTab(view: PetView): Child[] {
 }
 
 /** The loop she lives by (src/standalone/autoloop.ts): agent-autoloop, the user's own when they run one, else the copy that comes with the app. */
+const HAND_LABEL: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', dsh: 'dsh', opencode: 'OpenCode' }
+const HAND_LINE: Record<string, string> = {
+  claude: '这台电脑上登录好的 Claude Code，最会改代码、写东西',
+  codex: '这台电脑上登录好的 Codex',
+  dsh: '这台电脑上的 dsh，用它里面的模型',
+  opencode: 'OpenCode，可以用免费模型干活',
+}
+const HAND_INSTALL: Record<string, string> = { claude: '没找到：先装好 Claude Code 并登录', codex: '没找到：先装好 Codex 并登录', dsh: '没找到：先装好 dsh', opencode: '没找到：先装好 OpenCode 并登录' }
+
+/**
+ * 手 (docs/脑子和手设计.md): agent-autoloop on or off, which programs she may
+ * hand work to and how far each may go, the places they work in, the last
+ * jobs she handed over.
+ */
 function workTab(view: PetView): Child[] {
   const loop = view.loop
-  const status = !loop.on ? '关着。打开以后，她用 agent-autoloop 在后台接活、跟进，拿不准才来问你'
+  const hands = view.hands
+  const status = !loop.on ? '关着。打开以后，你对她说"帮我把……整理一下"，她会交给下面的手去做，做完告诉你'
     : loop.kind === 'own' ? `用的是你自己装的 agent-autoloop（${loop.url}）`
-      : loop.kind === 'bundled' ? `用的是自带的 agent-autoloop ${loop.version}${loop.running ? '，在运行' : '，没在运行'}；数据在她自己的文件夹里，不碰 ~/.agent-autoloop`
+      : loop.kind === 'bundled' ? `开着：用自带的 agent-autoloop ${loop.version} 派活${loop.running ? '' : '（没在运行）'}，数据在她自己的文件夹里`
         : loop.kind === 'none' ? loop.why : '正在启动…'
-  return [
+  const out: Child[] = [
     card(
-      row('让她接活', status, toggle(loop.on, on => void ask(() => window.pet.set({ loop: on })))),
+      row('让她派活', status, toggle(loop.on, on => void ask(() => window.pet.set({ loop: on })))),
       loop.kind === 'bundled' && loop.ownAppeared ? row('你自己也装了 agent-autoloop', '一台电脑上跑一份就够了。要改用你自己装的那份吗？自带的那份会停掉',
         button('改用我的', () => void ask(() => window.pet.set({ loopUse: 'own' })), 'main'),
         button('还用自带的', () => void ask(() => window.pet.set({ loopUse: 'bundled' })))) : undefined,
     ),
-    view.cards.length === 0 ? undefined : h('p', { class: 'note' }, `有 ${view.cards.length} 件事等你决定：在托盘菜单里点，或者在对话条里直接打选项的字。`),
-    h('p', { class: 'note' }, '还在做。agent-autoloop 是 MIT 许可的开源程序，作者 数字生命卡兹克。'),
   ]
+  if (hands.own) {
+    out.push(h('p', { class: 'note' }, '用你自己装的 agent-autoloop 时，规则由你自己写：她派的活是来源 her、类型 job.<地方>.<手>。这里的手和地方只用在自带的那份上。'))
+  }
+  const levels = [['只看', 'read'], ['能改', 'edit'], ['全部', 'full']] as const
+  out.push(...section('交给谁', card(
+    ...(['claude', 'opencode', 'dsh', 'codex'] as const).map(id => {
+      const found = hands.found[id]
+      const hand = hands.hands[id] ?? { on: false, access: 'edit' as const }
+      const isMain = hand.on && found && (hands.main === id || hands.main === undefined)
+      return row(
+        h('span', {}, HAND_LABEL[id], isMain ? h('span', { class: 'exp' }, '主力') : undefined),
+        found ? HAND_LINE[id] : HAND_INSTALL[id],
+        found && hand.on ? seg(levels, hand.access, access => void ask(() => window.pet.set({ hand: { id, access } }))) : undefined,
+        found && hand.on && !isMain ? h('button', { class: 'link', onclick: () => void ask(() => window.pet.set({ mainHand: id })) }, '当主力') : undefined,
+        toggle(hand.on && found, on => void ask(() => window.pet.set({ hand: { id, on } })), !found),
+      )
+    }),
+  ), h('p', { class: 'note' }, '只看：只读文件、查资料；能改：只在下面的地方里改文件（默认）；全部：什么都能做，包括跑命令、装东西，要小心。超出这一档的事，它会停下来问你。没说交给谁时交给主力。')))
+  out.push(...section('在哪干活', card(
+    ...hands.places.map((p, i) => row(i === 0 ? h('span', {}, p.name, h('span', { class: 'exp' }, '默认')) : p.name, p.path,
+      hands.places.length > 1 ? h('button', { class: 'link danger', onclick: () => { if (confirm(`不在「${p.name}」干活了？文件夹本身和里面的东西都留着。`)) void ask(() => window.pet.set({ removePlace: p.id })) } }, '不用了') : undefined)),
+    row('再加一个地方', '比如"下载"或某个项目的文件夹：手只在登记过的地方干活', button('选文件夹…', () => void ask(() => window.pet.addPlace()))),
+  ), h('p', { class: 'note' }, '对她说的时候带上地方的名字，比如"在下载里把截图挑出来"；不说就在默认的地方。')))
+  if (hands.jobs.length > 0) {
+    out.push(...section('最近交出去的', card(...hands.jobs.map(j => row(j.task, `交给 ${HAND_LABEL[j.hand]}，在「${j.place}」，${when(Date.parse(j.at))}`)))))
+  }
+  if (view.cards.length > 0) out.push(h('p', { class: 'note' }, `有 ${view.cards.length} 件事等你决定：在托盘菜单里点，或者在对话条里直接打选项的字。`))
+  out.push(h('p', { class: 'note' }, '手干活算在你自己的 Claude、OpenCode、dsh 或 Codex 账号上（免费模型除外）。派活用的是 agent-autoloop，MIT 许可的开源程序，作者 数字生命卡兹克。'))
+  return out
 }
 
 const when = (at: number): string => {
@@ -805,7 +854,7 @@ function settingsView(view: PetView): HTMLElement {
       h('div', { class: 'who' }, view.empty ? h('div', { class: 'avatar empty' }, '?') : avatar(name), h('div', { style: 'min-width:0' }, h('div', { class: 'name' }, name), h('small', {}, `${view.app.name} ${view.app.version}`))),
       h('nav', {}, ...TABS.map(t => h('button', { class: t.id === tab ? 'on' : '', onclick: () => go(t.id) },
         icon(t.icon), t.label,
-        t.id === 'work' && view.cards.length > 0 ? h('span', { class: 'badge' }, String(view.cards.length)) : t.id === 'work' ? h('span', { class: 'exp' }, '实验') : undefined))),
+        t.id === 'work' && view.cards.length > 0 ? h('span', { class: 'badge' }, String(view.cards.length)) : undefined))),
       h('div', { class: 'grow' }),
       h('div', { class: 'foot' },
         view.chat.choice.kind === 'none' ? undefined : button(`和她说话  ${talkKey}`, () => window.pet.talk(), 'main')),

@@ -210,6 +210,50 @@ export class Autoloop {
     this.log({ event: 'channel', ok: true })
   }
 
+  private get sourceFile(): string {
+    return join(this.dataDir, 'her-source.json')
+  }
+
+  /** Ours: its rules (her hands write their part, hands.ts; it sees a change by itself). */
+  get rulesFile(): string {
+    return join(this.dataDir, 'rules.json')
+  }
+
+  /**
+   * Ours: she is also a source (the jobs she hands over, hands.ts): the
+   * source `her` in its rules and a key for it. Done once, before it starts,
+   * like the channel.
+   */
+  private async prepareSource(): Promise<void> {
+    if (existsSync(this.sourceFile)) return
+    const rules = JSON.parse(readFileSync(this.rulesFile, 'utf8')) as { sources?: Record<string, unknown> }
+    if (rules.sources?.her === undefined) {
+      rules.sources = { ...rules.sources, her: { name: '她' } }
+      writeFileSync(this.rulesFile, `${JSON.stringify(rules, null, 2)}\n`)
+    }
+    const key = await new Promise<string>((resolve, reject) => {
+      execFile(this.options.node, ['--disable-warning=ExperimentalWarning', this.program(), 'key', 'new', 'source', 'her'], { env: this.env(), timeout: 30_000 }, (error, stdout) => {
+        const value = String(stdout).trim().split('\n').at(-1) ?? ''
+        if (error === null && /^[\w-]{20,}$/.test(value)) resolve(value)
+        else reject(new Error('没能给她一个派活用的密钥'))
+      })
+    })
+    writeFileSync(this.sourceFile, `${JSON.stringify({ key })}\n`, { mode: 0o600 })
+    chmodSync(this.sourceFile, 0o600)
+    this.log({ event: 'source', ok: true })
+  }
+
+  /** Her source key and where to send jobs; undefined while ours is not the one in use (or not running). */
+  sourceAccess(): { url: string; key: string } | undefined {
+    if (this.current.kind !== 'bundled' || !this.current.running) return undefined
+    try {
+      const { key } = JSON.parse(readFileSync(this.sourceFile, 'utf8')) as { key?: unknown }
+      return typeof key === 'string' ? { url: this.current.url, key } : undefined
+    } catch {
+      return undefined
+    }
+  }
+
   /** Her channel's key and where to use it; undefined while she is not a channel of the one in use. */
   channelAccess(): { url: string; key: string } | undefined {
     if (this.current.kind !== 'bundled') return undefined
@@ -264,6 +308,7 @@ export class Autoloop {
     try {
       await this.init()
       await this.prepareChannel()
+      await this.prepareSource()
     } catch (error) {
       this.current = { kind: 'none', why: `没能准备好：${(error as Error).message}` }
       return this.current
