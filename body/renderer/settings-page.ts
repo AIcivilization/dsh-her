@@ -18,6 +18,7 @@
 
 import type { PetBridge } from '../main/preload-settings.ts'
 import type { PetView } from '../main/standalone.ts'
+import type { DeskJob } from '../../src/standalone/hands.ts'
 import { VOICES } from '../../src/core/voices.ts'
 
 declare global {
@@ -47,6 +48,7 @@ const ICONS = {
   chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 10h8"/>',
   voice: '<path d="M4 10v4h4l5 4V6L8 10z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>',
   days: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  jobs: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
   work: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18"/>',
   about: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
   drop: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
@@ -67,7 +69,7 @@ const holdName = isMac ? '右边的 Option' : '右边的 Alt'
 let busy = false
 let last: PetView | undefined
 
-type Tab = 'home' | 'her' | 'desk' | 'chat' | 'voice' | 'days' | 'work' | 'about'
+type Tab = 'home' | 'her' | 'desk' | 'chat' | 'voice' | 'days' | 'work' | 'jobs' | 'about'
 const TABS: Array<{ id: Tab; label: string; icon: keyof typeof ICONS; title: string; lead: string }> = [
   { id: 'home', label: '总览', icon: 'home', title: '总览', lead: '她现在在哪、显示什么，常用的开关都在这里；细的设置点进各个分栏' },
   { id: 'her', label: '她', icon: 'her', title: '她', lead: '现在是谁，还有装进来的其他人物和设计包' },
@@ -76,6 +78,7 @@ const TABS: Array<{ id: Tab; label: string; icon: keyof typeof ICONS; title: str
   { id: 'voice', label: '声音', icon: 'voice', title: '声音', lead: '她用什么声音说话，能不能听见你' },
   { id: 'days', label: '日常', icon: 'days', title: '日常', lead: '她什么时候主动找你，什么时候安静' },
   { id: 'work', label: '手', icon: 'work', title: '手', lead: '她把你交代的活交给这台电脑上的 Claude Code、OpenCode、dsh、Codex 去干，干完告诉你；拿不准才来问你' },
+  { id: 'jobs', label: '任务台', icon: 'jobs', title: '任务台', lead: '交给手的活：等你决定的、在做的、做完的；每一件都能看它干了什么、改了哪些文件' },
   { id: 'about', label: '关于', icon: 'about', title: '关于', lead: '这个程序：开机启动、更新、版本' },
 ]
 let tab: Tab = (() => {
@@ -107,6 +110,7 @@ function enter(): void {
 
 function go(next: Tab): void {
   tab = next
+  watchDesk()
   try {
     localStorage.setItem('tab', next)
   } catch {
@@ -782,7 +786,8 @@ function workTab(view: PetView): Child[] {
     row('再加一个地方', '比如"下载"或某个项目的文件夹：手只在登记过的地方干活', button('选文件夹…', () => void ask(() => window.pet.addPlace()))),
   ), h('p', { class: 'note' }, '对她说的时候带上地方的名字，比如"在下载里把截图挑出来"；不说就在默认的地方。')))
   if (hands.jobs.length > 0) {
-    out.push(...section('最近交出去的', card(...hands.jobs.map(j => row(j.task, `交给 ${HAND_LABEL[j.hand]}，在「${j.place}」，${when(Date.parse(j.at))}`)))))
+    out.push(...section('最近交出去的', card(...hands.jobs.slice(0, 3).map(j => row(j.task, `交给 ${HAND_LABEL[j.hand]}，在「${j.place}」，${when(Date.parse(j.at))}`)),
+      row('看它们干了什么', '在任务台里：每一件的过程、改了哪些文件、停掉', button('打开任务台', () => go('jobs'))))))
   }
   if (view.cards.length > 0) out.push(h('p', { class: 'note' }, `有 ${view.cards.length} 件事等你决定：在托盘菜单里点，或者在对话条里直接打选项的字。`))
   out.push(h('p', { class: 'note' }, '手干活算在你自己的 Claude、OpenCode、dsh 或 Codex 账号上（免费模型除外）。派活用的是 agent-autoloop，MIT 许可的开源程序，作者 数字生命卡兹克。'))
@@ -847,14 +852,14 @@ dark.addEventListener('change', () => { if (last !== undefined) wearColors(last)
 function settingsView(view: PetView): HTMLElement {
   const name = view.character?.name ?? (view.empty ? '还没有人物' : view.app.name)
   const current = TABS.find(t => t.id === tab)!
-  const body = tab === 'home' ? homeTab(view) : tab === 'her' ? herTab(view) : tab === 'desk' ? deskTab(view) : tab === 'chat' ? chatTab(view) : tab === 'voice' ? voiceTab(view) : tab === 'days' ? daysTab(view) : tab === 'work' ? workTab(view) : aboutTab(view)
+  const body = tab === 'home' ? homeTab(view) : tab === 'her' ? herTab(view) : tab === 'desk' ? deskTab(view) : tab === 'chat' ? chatTab(view) : tab === 'voice' ? voiceTab(view) : tab === 'days' ? daysTab(view) : tab === 'work' ? workTab(view) : tab === 'jobs' ? jobsTab(view) : aboutTab(view)
   return h('div', { class: 'app' },
     h('div', { class: 'drag' }),
     h('aside', { class: 'side' },
       h('div', { class: 'who' }, view.empty ? h('div', { class: 'avatar empty' }, '?') : avatar(name), h('div', { style: 'min-width:0' }, h('div', { class: 'name' }, name), h('small', {}, `${view.app.name} ${view.app.version}`))),
       h('nav', {}, ...TABS.map(t => h('button', { class: t.id === tab ? 'on' : '', onclick: () => go(t.id) },
         icon(t.icon), t.label,
-        t.id === 'work' && view.cards.length > 0 ? h('span', { class: 'badge' }, String(view.cards.length)) : undefined))),
+        t.id === 'jobs' && waitingCount(view) > 0 ? h('span', { class: 'badge' }, String(waitingCount(view))) : undefined))),
       h('div', { class: 'grow' }),
       h('div', { class: 'foot' },
         view.chat.choice.kind === 'none' ? undefined : button(`和她说话  ${talkKey}`, () => window.pet.talk(), 'main')),
@@ -866,6 +871,109 @@ function settingsView(view: PetView): HTMLElement {
         ...body,
       )),
   )
+}
+
+// ── the task desk ───────────────────────────────────────────────────────────
+
+let desk: DeskJob[] | undefined
+let deskTimer: ReturnType<typeof setInterval> | undefined
+/** Which jobs are opened up (their steps and files shown). */
+const openJobs = new Set<string>()
+
+async function readDesk(): Promise<void> {
+  try {
+    desk = await window.pet.desk()
+  } catch {
+    desk = []
+  }
+  if (last !== undefined && tab === 'jobs') draw(last)
+}
+
+/** While the desk is shown it is read again: every 2 s while something is going, else every 15 s. */
+function watchDesk(): void {
+  if (deskTimer !== undefined) clearInterval(deskTimer)
+  deskTimer = undefined
+  if (tab !== 'jobs') return
+  void readDesk()
+  let tick = 0
+  deskTimer = setInterval(() => {
+    tick++
+    const going = desk?.some(j => j.state === 'working' || j.state === 'queued') === true
+    if (going || tick % 8 === 0) void readDesk()
+  }, 2000)
+}
+
+const STATE_WORDS: Record<DeskJob['state'], string> = {
+  queued: '排队中', working: '在做', done: '做完了', nothing: '看过了，没什么要做', failed: '没做成', cancelled: '停掉了', unknown: '不确定做没做完', gone: '查不到了',
+}
+const STEP_MARK: Record<string, string> = { read: '看', write: '改', run: '跑', search: '找', web: '网', say: '说', other: '用' }
+
+function since(at: string): string {
+  const minutes = Math.max(0, Math.round((Date.now() - Date.parse(at)) / 60_000))
+  return minutes < 1 ? '刚刚' : minutes < 60 ? `${minutes} 分钟前` : when(Date.parse(at))
+}
+
+/** What the desk's mark counts: questions waiting for you, and jobs going. */
+const waitingCount = (view: PetView): number => view.cards.length + (desk?.filter(j => j.state === 'working' || j.state === 'queued').length ?? 0)
+
+function jobCard(job: DeskJob): HTMLElement {
+  const key = job.key ?? String(job.event)
+  const open = openJobs.has(key) || job.state === 'working'
+  const toggleOpen = () => { if (openJobs.has(key)) openJobs.delete(key); else openJobs.add(key); if (last !== undefined) draw(last) }
+  const going = job.state === 'working' || job.state === 'queued'
+  const head = h('div', { class: 'job-head' },
+    h('div', { class: 'job-title' }, h('b', {}, job.task), h('span', { class: `job-state ${job.state}` }, STATE_WORDS[job.state])),
+    h('small', {}, `交给 ${HAND_LABEL[job.hand]}，在「${job.place}」，${since(job.at)}派的`),
+    job.summary !== undefined && !going ? h('p', { class: 'job-summary' }, job.summary.split('\n')[0]) : undefined,
+    job.error !== undefined && job.state === 'failed' ? h('p', { class: 'bad-text' }, job.error) : undefined,
+  )
+  const actions = h('div', { class: 'job-actions' },
+    going && job.run !== undefined ? button('停掉', () => { if (confirm('停掉这件活？做到一半的改动会留在文件夹里。')) void ask(() => window.pet.stopRun(job.run!)).then(readDesk) }) : undefined,
+    job.session !== undefined ? button(`在 ${HAND_LABEL[job.hand]} 里打开`, () => void ask(() => window.pet.openInHand(key))) : undefined,
+    job.key !== undefined ? h('button', { class: 'link', onclick: toggleOpen }, open ? '收起' : '看过程和改动 ›') : undefined,
+  )
+  const body: Child[] = []
+  if (open) {
+    const c = job.changes
+    if (c !== undefined) {
+      const files = [...c.added.map(f => ['新', f] as const), ...c.changed.map(f => ['改', f] as const), ...c.removed.map(f => ['删', f] as const)]
+      body.push(h('div', { class: 'job-sub' }, `改了哪些文件${files.length === 0 ? '：没有' : `（${files.length}）`}`))
+      if (files.length > 0) {
+        body.push(h('ul', { class: 'files' }, ...files.slice(0, 50).map(([mark, f]) => h('li', {},
+          h('span', { class: `mark ${mark === '删' ? 'del' : mark === '新' ? 'add' : 'mod'}` }, mark), h('code', {}, f),
+          mark === '删' ? undefined : h('button', { class: 'link', onclick: () => void ask(() => window.pet.showFile(key, f)) }, '在文件夹里显示')))))
+        if (files.length > 50) body.push(h('small', {}, `还有 ${files.length - 50} 个`))
+      }
+    }
+    body.push(h('div', { class: 'job-sub' }, '它干了什么'))
+    if (job.steps.length === 0) {
+      body.push(h('small', {}, job.state === 'queued' ? '还没开始。' : job.detailed ? '还没有记下步骤。' : `${HAND_LABEL[job.hand]} 不一步一步记下来，只留了最后的话；改了哪些文件看上面${job.session === undefined ? '' : '，全部过程可以"在 ' + HAND_LABEL[job.hand] + ' 里打开"看'}。`))
+    } else {
+      body.push(h('ol', { class: 'steps' }, ...job.steps.slice(-80).map(s => h('li', { class: `step ${s.kind}` }, h('span', { class: 'mark' }, STEP_MARK[s.kind] ?? '·'), h('span', {}, s.text)))))
+    }
+  }
+  return h('div', { class: 'card job' }, head, actions, ...body)
+}
+
+/** 任务台: what waits for you, the jobs going and done, and what each did. */
+function jobsTab(view: PetView): Child[] {
+  const out: Child[] = []
+  if (view.cards.length > 0) {
+    out.push(...section('等你决定', ...view.cards.map(c => h('div', { class: 'card job' },
+      h('div', { class: 'job-head' }, h('b', {}, c.title), c.text === '' ? undefined : h('p', { class: 'job-summary' }, c.text)),
+      c.kind === 'ask' && c.options.length > 0
+        ? h('div', { class: 'job-actions' }, ...c.options.map((o, i) => button(c.recommend === i ? `${o}（推荐）` : o, () => void ask(() => window.pet.answerCard(c.id, i)), c.recommend === i ? 'main' : '')))
+        : undefined))))
+  }
+  if (desk === undefined) return [...out, h('p', { class: 'note' }, '读取中…')]
+  if (!view.loop.on) out.push(card(row('手还没打开', '在"手"里打开让她派活，再对她说要做什么', button('去打开', () => go('work')))))
+  const going = desk.filter(j => j.state === 'working' || j.state === 'queued')
+  const done = desk.filter(j => !going.includes(j))
+  if (going.length > 0) out.push(...section('在做的', ...going.map(jobCard)))
+  if (done.length > 0) out.push(...section('做完的', ...done.map(jobCard)))
+  if (desk.length === 0 && view.loop.on) out.push(card(row('还没有交出去的活', '对她说"帮我把……整理一下"，她会交给手去做，这里能看到它干了什么')))
+  out.push(h('p', { class: 'note' }, '过程和改动是从这台电脑上读的：每一轮的原始输出留 14 天。OpenCode 只留最后的话，改了哪些文件照样看得到。'))
+  return out
 }
 
 function draw(view: PetView): void {
@@ -889,4 +997,5 @@ window.addEventListener('drop', event => {
 })
 // Something changed outside the window (the tray, a file, a download moving along): drawn even while a click is still being answered.
 window.pet.onChanged(() => void window.pet.state().then(draw))
+watchDesk()
 void ask(() => window.pet.state())

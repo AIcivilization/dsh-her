@@ -78,6 +78,27 @@
     button.main:hover { background: color-mix(in srgb, var(--accent) 88%, #000); }
     button.link { border: 0; background: none; color: var(--accent); padding: 4px 6px; cursor: pointer; }
     .ok-text { color: var(--ok, #2f9e5b); }
+    .card.job { padding: 14px 16px; margin-bottom: 10px; }
+    .job-head { display: flex; flex-direction: column; gap: 3px; }
+    .job-title { display: flex; align-items: baseline; gap: 10px; }
+    .job-title b { font-size: 14px; flex: 1; min-width: 0; }
+    .job-head small, .card.job small { color: var(--soft); font-size: 12.5px; }
+    .job-state { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--soft) 14%, transparent); color: var(--soft); white-space: nowrap; }
+    .job-state.working, .job-state.queued { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+    .job-state.done, .job-state.nothing { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+    .job-state.failed, .job-state.unknown { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
+    .job-summary { margin: 4px 0 0; font-size: 13px; line-height: 1.5; }
+    .job-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+    .job-sub { margin: 14px 0 6px; font-size: 12.5px; font-weight: 600; color: var(--soft); }
+    .card.job ol.steps, .card.job ul.files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow: auto; }
+    .card.job li { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; line-height: 1.45; }
+    .card.job li .mark { flex: none; width: 18px; height: 18px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; background: color-mix(in srgb, var(--soft) 14%, transparent); color: var(--soft); }
+    .card.job li.step.write .mark, .card.job li .mark.mod, .card.job li .mark.add { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+    .card.job li.step.run .mark { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+    .card.job li .mark.del { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+    .card.job li.step.say { color: var(--soft); }
+    .card.job li code { font-size: 12px; word-break: break-all; }
+    .card.job li button.link { margin-left: auto; font-size: 12px; padding: 0 4px; white-space: nowrap; }
     .bad-text { color: var(--bad, #d0453a); }
     button.danger { color: var(--bad); }
     button:disabled { opacity: .45; cursor: default; pointer-events: none; }

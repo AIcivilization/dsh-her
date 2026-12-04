@@ -4,6 +4,12 @@ import type { PetChange, PetView } from './standalone.ts'
 
 export interface PetBridge {
   state(): Promise<PetView>
+  /** The task desk: the jobs she handed over, how each is going, steps, what changed. */
+  desk(): Promise<import('../../src/standalone/hands.ts').DeskJob[]>
+  stopRun(run: number): Promise<PetView>
+  openInHand(key: string): Promise<PetView>
+  showFile(key: string, path: string): Promise<PetView>
+  answerCard(id: number, choice: number): Promise<PetView>
   /** A folder for her hands to work in, from the system's dialog. */
   addPlace(): Promise<PetView>
   /** Choose a 设计包 with the system's file dialog and look at it. */
@@ -51,6 +57,11 @@ const bridge: PetBridge = {
   state: () => ipcRenderer.invoke('pet:state'),
   pick: () => ipcRenderer.invoke('pet:pick'),
   addPlace: () => ipcRenderer.invoke('pet:place-add'),
+  desk: () => ipcRenderer.invoke('pet:desk'),
+  stopRun: run => ipcRenderer.invoke('pet:run-stop', run),
+  openInHand: key => ipcRenderer.invoke('pet:open-in-hand', key),
+  showFile: (key, path) => ipcRenderer.invoke('pet:show-file', key, path),
+  answerCard: (id, choice) => ipcRenderer.invoke('pet:card-answer', id, choice),
   drop: file => ipcRenderer.invoke('pet:open', webUtils.getPathForFile(file)),
   install: () => ipcRenderer.invoke('pet:install'),
   dismiss: () => ipcRenderer.invoke('pet:dismiss'),

@@ -23,6 +23,7 @@ import { join, posix, win32 } from 'node:path'
 import { findAcp } from '../engine/brains/acp.ts'
 import { findClaude } from '../engine/brains/claude-code.ts'
 import type { HerTool } from '../engine/her-tools.ts'
+import { readRun, Snapshots, type Changes, type Step } from './hand-runs.ts'
 
 export const HAND_IDS = ['claude', 'codex', 'dsh', 'opencode'] as const
 export type HandId = typeof HAND_IDS[number]
@@ -171,10 +172,29 @@ export function writeHandRules(rulesFile: string, settings: HandsSettings, found
 export interface Job {
   /** The loop's number for the event. */
   event: number
+  /** Her id for it (the event's id). */
+  key?: string
   task: string
   place: string
+  /** The place's folder. */
+  path?: string
   hand: HandId
   at: string
+}
+
+/** A job as the task desk shows it: how it is going, what the hand did, what changed. */
+export interface DeskJob extends Job {
+  state: 'queued' | 'working' | 'done' | 'nothing' | 'failed' | 'cancelled' | 'unknown' | 'gone'
+  run?: number
+  summary?: string
+  error?: string
+  steps: Step[]
+  /** The hand writes its steps (OpenCode through ACP does not). */
+  detailed: boolean
+  /** The hand's own conversation. */
+  session?: string
+  changes?: Changes
+  finishedAt?: string
 }
 
 export interface HandsOptions {
@@ -182,6 +202,8 @@ export interface HandsOptions {
   home: string
   settings: () => HandsSettings
   found?: () => Record<HandId, string | undefined>
+  /** The loop's own folder (its worker keeps what each run wrote there); undefined when it is not ours. */
+  loopHome?: () => string | undefined
   /** Where to send jobs, and her source key: undefined while the loop is off, or not ours. */
   access: () => { url: string; key: string } | undefined
   /** Why she has no hands now, in words for her to say (the loop is off, not ours…). */
@@ -195,9 +217,11 @@ const MAX_JOBS = 30
 
 export class Hands {
   private readonly options: HandsOptions
+  private readonly snapshots: Snapshots
 
   constructor(options: HandsOptions) {
     this.options = options
+    this.snapshots = new Snapshots(options.home)
   }
 
   private get jobsFile(): string {
@@ -255,6 +279,13 @@ export class Hands {
     const now = (this.options.now ?? (() => new Date()))()
     const id = `job-${now.getTime()}-${Math.random().toString(36).slice(2, 8)}`
     try {
+      // A note of the place first: what the hand changed is what differs from it afterwards.
+      try {
+        mkdirSync(place.path, { recursive: true })
+        this.snapshots.take(id, place.path)
+      } catch {
+        // no note: the desk just cannot say what changed
+      }
       const res = await this.post('/v1/events', {
         id, type: `job.${place.id}.${hand}`, subject: place.id,
         summary: [...task].slice(0, 200).join(''),
@@ -267,7 +298,7 @@ export class Hands {
         this.options.log?.({ event: 'hand-off', ok: false, why: 'no rule', type: `job.${place.id}.${hand}` })
         return { ok: false, text: Array.isArray(body.paused) && body.paused.length > 0 ? '这件活的规则暂停了，没派出去。' : '没派出去：这只手在这里还没有规则（设置刚改过的话，过几秒再试）。' }
       }
-      this.keep({ event: body.event, task: [...task].slice(0, 200).join(''), place: place.name, hand, at: now.toISOString() })
+      this.keep({ event: body.event, key: id, task: [...task].slice(0, 200).join(''), place: place.name, path: place.path, hand, at: now.toISOString() })
       this.options.log?.({ event: 'hand-off', ok: true, hand, place: place.id, loopEvent: body.event })
       return { ok: true, text: `派出去了：交给 ${HAND_NAMES[hand]}，在「${place.name}」（${place.path}）里做。做完它会告诉你结论，你再告诉对方。` }
     } catch (error) {
@@ -305,6 +336,43 @@ export class Hands {
       lines.push(`「${job.task}」交给 ${HAND_NAMES[job.hand]}，在「${job.place}」，${ago} 分钟前派的：${state}`)
     }
     return lines.join('\n')
+  }
+
+  /** The jobs for the task desk, latest first: how each is going, its steps, what changed. */
+  async desk(limit = 10): Promise<DeskJob[]> {
+    const loopHome = this.options.loopHome?.()
+    const out: DeskJob[] = []
+    for (const job of this.jobs().slice(-limit).reverse()) {
+      const desk: DeskJob = { ...job, state: 'gone', steps: [], detailed: false }
+      try {
+        const res = await this.post(`/v1/events/${job.event}`)
+        if (res.ok) {
+          const body = await res.json() as { runs?: Array<{ run?: number; state?: string; summary?: string | null; error?: string | null; finishedAt?: string | null }> }
+          const run = body.runs?.at(-1)
+          desk.state = run === undefined || run.state === 'queued' ? 'queued'
+            : run.state === 'claimed' ? 'working'
+            : (['done', 'nothing', 'failed', 'cancelled', 'unknown'] as const).find(s => s === run.state) ?? 'unknown'
+          if (typeof run?.run === 'number') desk.run = run.run
+          if (typeof run?.summary === 'string' && run.summary !== '') desk.summary = run.summary.replace(/```agent-autoloop[\s\S]*?```/g, '').trim().slice(0, 1000)
+          if (typeof run?.error === 'string') desk.error = run.error.slice(0, 300)
+          if (typeof run?.finishedAt === 'string') desk.finishedAt = run.finishedAt
+        }
+      } catch {
+        // the loop is not there now: what is kept here
+      }
+      if (desk.run !== undefined && loopHome !== undefined && job.path !== undefined) {
+        const log = readRun(loopHome, desk.run, job.path)
+        desk.steps = log.steps
+        desk.detailed = log.detailed
+        if (log.session !== undefined) desk.session = log.session
+      }
+      if (job.key !== undefined && job.path !== undefined && desk.state !== 'queued') {
+        const changes = this.snapshots.changes(job.key, job.path)
+        if (changes !== undefined) desk.changes = changes
+      }
+      out.push(desk)
+    }
+    return out
   }
 
   /** Her two tools for this: hand a job over, and how the jobs are going. Described with the places and hands there are now. */

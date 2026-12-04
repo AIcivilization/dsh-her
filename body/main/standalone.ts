@@ -14,7 +14,7 @@
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { execFile } from 'node:child_process'
 import { readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import { MAX_DESIGN_BYTES } from '../../src/core/design-pack.ts'
 import { PROVIDERS } from '../../src/engine/brains/providers.ts'
 import type { DesignPreview } from '../../src/engine/design-packs.ts'
@@ -25,7 +25,7 @@ import type { BrainChoice } from '../../src/standalone/pet-chat.ts'
 import { FIRST_CHECK_AFTER_MS, PlayerUpdates, type UpdateState } from '../../src/standalone/player-update.ts'
 import { Autoloop, type AutoloopState } from '../../src/standalone/autoloop.ts'
 import { cardWords, HerChannel, type Card } from '../../src/standalone/her-channel.ts'
-import { findHands, HAND_IDS, Hands, newPlaceId, writeHandRules, type HandAccess, type HandId, type HandsSettings } from '../../src/standalone/hands.ts'
+import { findHands, HAND_IDS, Hands, newPlaceId, writeHandRules, type DeskJob, type HandAccess, type HandId, type HandsSettings } from '../../src/standalone/hands.ts'
 import { cannotReplace, goBack, replaceWith } from './update.ts'
 import { PACKAGED } from './packaged.ts'
 import { DESIGN_FILE, translocated } from './standalone-where.ts'
@@ -204,6 +204,7 @@ export class Standalone {
       settings: () => this.brain.handsSettings(),
       access: () => this.loop.sourceAccess(),
       why: () => this.noHandsWhy(),
+      loopHome: () => (this.loop.state().kind === 'bundled' ? this.loop.dataDir : undefined),
       log,
     })
     this.brain.setHandTools(() => this.hands.tools())
@@ -220,6 +221,12 @@ export class Standalone {
     ipcMain.handle('pet:state', () => this.view())
     ipcMain.handle('pet:pick', () => answer(() => this.pick())())
     ipcMain.handle('pet:place-add', () => answer(() => this.addPlace())())
+    // The task desk: read when the window shows it (it walks the places and reads what the hands wrote).
+    ipcMain.handle('pet:desk', () => this.hands.desk())
+    ipcMain.handle('pet:run-stop', (_event, run: number) => answer(() => this.stopRun(run))())
+    ipcMain.handle('pet:open-in-hand', (_event, key: string) => answer(() => this.openInHand(key))())
+    ipcMain.handle('pet:show-file', (_event, key: string, path: string) => answer(() => this.showFile(key, path))())
+    ipcMain.handle('pet:card-answer', (_event, id: number, choice: number) => answer(() => this.answerCard(id, choice))())
     ipcMain.handle('pet:open', (_event, path: string) => answer(() => this.look(path))())
     ipcMain.handle('pet:dismiss', () => answer(() => { this.pending = undefined })())
     ipcMain.handle('pet:install', () => answer(async () => {
@@ -324,6 +331,56 @@ export class Standalone {
     if (state.kind === 'own') return '对方用的是自己装的 agent-autoloop，她派活要在那边的规则里加上来源 her，现在还派不了。'
     if (state.kind === 'none') return `手用不了：${state.why}`
     return '派活的地方还没准备好，过一会儿再试。'
+  }
+
+  /** Stop a hand's run (the owner's request to the loop). */
+  private async stopRun(run: number): Promise<void> {
+    if (!Number.isSafeInteger(run) || run <= 0) throw new Error('不知道是哪一件')
+    const owner = await this.loop.ownerAccess()
+    if (owner === undefined) throw new Error('现在停不了：派活的程序没在运行')
+    const res = await fetch(`${owner.url.replace(/\/+$/, '')}/v1/runs/${run}/cancel`, { method: 'POST', headers: { authorization: `Bearer ${owner.key}` }, signal: AbortSignal.timeout(10_000) })
+    if (!res.ok) throw new Error(`没停下来（${res.status}）`)
+    this.log({ event: 'run-stop', run })
+  }
+
+  /** A job she handed over, by her id for it. */
+  private async deskJob(key: string): Promise<DeskJob> {
+    const job = (await this.hands.desk(30)).find(j => j.key === key)
+    if (job === undefined) throw new Error('找不到这件活了')
+    return job
+  }
+
+  /** Open the hand's own conversation for a job, in a terminal in its folder: everything it did, and you can go on with it. */
+  private async openInHand(key: string): Promise<void> {
+    const job = await this.deskJob(key)
+    if (job.session === undefined || job.path === undefined) throw new Error('这一件还没有能打开的对话')
+    if (!/^[\w.:-]+$/.test(job.session)) throw new Error('对话号不对')
+    const program = findHands()[job.hand]
+    if (program === undefined) throw new Error('这台电脑上找不到那只手了')
+    const args = job.hand === 'claude' ? ['--resume', job.session]
+      : job.hand === 'codex' ? ['resume', job.session]
+        : job.hand === 'opencode' ? ['-s', job.session]
+          : ['tui', '--resume', job.session]
+    if (process.platform === 'win32') {
+      const quote = (s: string) => `"${s.replace(/"/g, '')}"`
+      execFile('cmd.exe', ['/c', 'start', '""', '/D', job.path, 'cmd.exe', '/k', [quote(program), ...args].join(' ')], { windowsHide: false })
+    } else {
+      const sh = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
+      const line = `cd ${sh(job.path)} && ${[program, ...args].map(sh).join(' ')}`
+      const apple = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+      execFile('osascript', ['-e', `tell application "Terminal" to do script ${apple(line)}`, '-e', 'tell application "Terminal" to activate'])
+    }
+    this.log({ event: 'open-in-hand', hand: job.hand })
+  }
+
+  /** Show a file a hand changed, in Finder / Explorer: only inside that job's place. */
+  private async showFile(key: string, path: string): Promise<void> {
+    const job = await this.deskJob(key)
+    if (job.path === undefined) throw new Error('找不到这件活的文件夹')
+    const full = resolve(job.path, path)
+    const inside = relative(job.path, full)
+    if (inside === '' || inside.startsWith('..') || isAbsolute(inside)) throw new Error('这个文件不在它干活的地方')
+    shell.showItemInFolder(full)
   }
 
   /** A folder for her hands to work in, chosen in the system's dialog. */
