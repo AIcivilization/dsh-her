@@ -10,7 +10,7 @@ const found = (...ids: HandId[]): Record<HandId, string | undefined> => ({ claud
 
 test('her hands: settings cleaned, a place to work in by default, the main hand', () => {
   const none = cleanHands(undefined, '/home/a')
-  assert.deepEqual(none, { hands: {}, places: [{ id: 'desk', name: '她的工作台', path: '/home/a/Documents/她的工作台' }] })
+  assert.deepEqual(none, { hands: {}, places: [{ id: 'desk', name: '她的工作台', path: join('/home/a', 'Documents', '她的工作台') }] })
   const given = cleanHands({ hands: { claude: { on: true, access: 'full' }, codex: { on: 'yes', access: 'all' }, nope: { on: true } }, main: 'opencode', places: [{ id: 'p1', name: ' 下载 ', path: '/home/a/Downloads' }, { id: 'p1', name: '又一个', path: '/x' }, { id: 'P2', name: 'x', path: '/y' }, { id: 'p3', name: '相对', path: 'rel' }] }, '/home/a')
   assert.deepEqual(given.hands, { claude: { on: true, access: 'full' }, codex: { on: false, access: 'edit' } })
   assert.deepEqual(given.places, [{ id: 'p1', name: '下载', path: '/home/a/Downloads' }])
