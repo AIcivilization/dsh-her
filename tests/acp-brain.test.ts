@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { AcpBrain, explainAcpError, findAcp, listAcpModels, modelsOf, TALK_ONLY } from '../src/engine/brains/acp.ts'
+import { AcpBrain, compareVersions, explainAcpError, findAcp, findAllAcp, listAcpModels, modelsOf, pickDsh, TALK_ONLY, versionAtLeast } from '../src/engine/brains/acp.ts'
 import { allowedBase, API_KEY_NAME_LEGACY, keyNameOf, listModels, pickModel, providerOf } from '../src/engine/brains/providers.ts'
 import { baseOf, cleanBrainChoice } from '../src/standalone/pet-chat.ts'
 
@@ -158,4 +158,26 @@ test('the list of services: where each key is kept, the address, a quick model t
   } finally {
     server.close()
   }
+})
+
+test('which dsh: the newest that has acp (0.2.0 on); an old one only says what to do', async () => {
+  assert.ok(versionAtLeast('0.2.2-rc.5', '0.2.0') && versionAtLeast('0.2.0', '0.2.0') && !versionAtLeast('0.1.1-rc.2', '0.2.0') && !versionAtLeast('dsh', '0.2.0'))
+  assert.ok(compareVersions('0.10.0', '0.9.9') > 0)
+  const versions: Record<string, string | undefined> = { '/npm/dsh': '0.1.1-rc.2', '/app/dsh': '0.2.2-rc.5', '/other/dsh': '0.2.1-rc.5', '/odd/dsh': undefined }
+  const of = async (path: string) => versions[path]
+  assert.deepEqual(await pickDsh(of, ['/npm/dsh', '/other/dsh', '/app/dsh']), { path: '/app/dsh' }, 'an old one first on PATH is passed over')
+  assert.deepEqual(await pickDsh(of, ['/npm/dsh']), { old: { path: '/npm/dsh', version: '0.1.1-rc.2' } })
+  assert.deepEqual(await pickDsh(of, ['/odd/dsh']), { path: '/odd/dsh' }, 'says no version: tried as it is')
+  assert.deepEqual(await pickDsh(of, []), {})
+  const exists = (path: string) => ['/usr/bin/dsh', '/usr/local/bin/dsh'].includes(path)
+  assert.deepEqual(findAllAcp('dsh', { PATH: '/usr/bin:/usr/local/bin', HOME: '/h' }, 'darwin', exists), ['/usr/bin/dsh', '/usr/local/bin/dsh'], 'each copy once')
+})
+
+test('a program that dies as it starts says why in one line, not its stack', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'her-acp-'))
+  const crash = "process.stderr.write('file:///C:/x/lib/bin.js:133\\n        await runProfile({\\n        ^\\n\\nError: cannot find profile acp\\n    at file:///C:/x/lib/bin.js:133:9\\n\\nNode.js v24.16.0\\n'); process.exit(1)"
+  await assert.rejects(
+    listAcpModels({ program: 'opencode', path: 'x', cwd: join(dir, 'room'), spawn: (_p, _a, cwd, env) => spawn(process.execPath, ['-e', crash], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] }) }),
+    (error: Error) => /Error: cannot find profile acp/.test(error.message) && !/bin\.js:133:9|Node\.js v24/.test(error.message),
+  )
 })

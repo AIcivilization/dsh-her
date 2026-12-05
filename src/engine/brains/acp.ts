@@ -22,7 +22,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, posix, win32 } from 'node:path'
@@ -63,7 +63,11 @@ export const ACP_PROGRAMS: Record<AcpId, AcpProgram> = {
     args: ['--profile', 'acp'],
     settings: { reasoning_effort: 'off' },
     usual: (home, platform, env) => platform === 'win32'
-      ? [win32.join(env.APPDATA ?? win32.join(home, 'AppData', 'Roaming'), 'npm', 'dsh.cmd')]
+      ? [
+          win32.join(env.APPDATA ?? win32.join(home, 'AppData', 'Roaming'), 'npm', 'dsh.cmd'),
+          // The desktop app's own copy (where its installer usually puts it; not seen yet on a real computer).
+          win32.join(env.LOCALAPPDATA ?? win32.join(home, 'AppData', 'Local'), 'Programs', 'DeepSeek Harness', 'resources', 'runtime', 'cli', 'bin', 'dsh.cmd'),
+        ]
       : ['/usr/local/bin/dsh', '/opt/homebrew/bin/dsh', posix.join(home, '.local', 'bin', 'dsh'), posix.join(home, '.npm-global', 'bin', 'dsh'),
           '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh',
           posix.join(home, 'Applications', 'DeepSeek Harness.app', 'Contents', 'Resources', 'runtime', 'cli', 'bin', 'dsh')],
@@ -85,19 +89,90 @@ export const ACP_PROGRAMS: Record<AcpId, AcpProgram> = {
   },
 }
 
-/** Where a program is: on PATH, else where its installers put it (an app started from the Dock has a bare PATH). */
-export function findAcp(id: AcpId, env: NodeJS.ProcessEnv = process.env, platform: string = process.platform, exists: (path: string) => boolean = existsSync): string | undefined {
+/** Every copy of a program on this computer: on PATH, then where its installers put it (an app started from the Dock has a bare PATH). */
+export function findAllAcp(id: AcpId, env: NodeJS.ProcessEnv = process.env, platform: string = process.platform, exists: (path: string) => boolean = existsSync): string[] {
   const program = ACP_PROGRAMS[id]
   const paths = platform === 'win32' ? win32 : posix
   const home = (platform === 'win32' ? env.USERPROFILE ?? env.HOME : env.HOME) ?? homedir()
   const names = platform === 'win32' ? [`${id}.exe`, `${id}.cmd`] : [id]
   const onPath = (env.PATH ?? env.Path ?? '').split(paths.delimiter).filter(Boolean).flatMap(dir => names.map(name => paths.join(dir, name)))
-  return [...onPath, ...program.usual(home, platform, env)].find(path => exists(path))
+  const all = [...onPath, ...program.usual(home, platform, env)].filter(path => exists(path))
+  return all.filter((path, i) => all.findIndex(p => (platform === 'win32' ? p.toLowerCase() === path.toLowerCase() : p === path)) === i)
+}
+
+/** Where a program is: the first copy found. */
+export function findAcp(id: AcpId, env: NodeJS.ProcessEnv = process.env, platform: string = process.platform, exists: (path: string) => boolean = existsSync): string | undefined {
+  return findAllAcp(id, env, platform, exists)[0]
+}
+
+/** dsh has `acp` from 0.2.0 on; 0.1.x has no such profile and fails as it starts. */
+export const MIN_DSH = '0.2.0'
+
+/** A version's numbers (a pre-release counts as its release). */
+const numbers = (version: string): number[] => (/(\d+)\.(\d+)\.(\d+)/.exec(version) ?? []).slice(1, 4).map(Number)
+
+/** Which of two versions is newer (by their numbers): positive when `a` is. */
+export function compareVersions(a: string, b: string): number {
+  const [x, y] = [numbers(a), numbers(b)]
+  for (let i = 0; i < 3; i++) if ((x[i] ?? -1) !== (y[i] ?? -1)) return (x[i] ?? -1) - (y[i] ?? -1)
+  return 0
+}
+
+export function versionAtLeast(version: string, min: string): boolean {
+  return numbers(version).length === 3 && compareVersions(version, min) >= 0
+}
+
+/** What `<program> --version` says (undefined when it says nothing like a version). */
+export function programVersion(path: string): Promise<string | undefined> {
+  const shell = process.platform === 'win32' && /\.cmd$/i.test(path)
+  return new Promise(resolve => {
+    execFile(shell ? `"${path}"` : path, ['--version'], { timeout: 15_000, windowsHide: true, shell }, (_error, stdout, stderr) => {
+      resolve(/\d+\.\d+\.\d+[\w.+-]*/.exec(`${stdout}\n${stderr}`)?.[0])
+    })
+  })
+}
+
+let dshPick: { at: number; pick: Promise<{ path?: string; old?: { path: string; version: string } }> } | undefined
+
+/**
+ * The dsh to use: the newest copy that has `acp` (0.2.0 or later). A
+ * computer can have an old one from npm on PATH beside a newer one (the
+ * desktop app's). Asked again after a minute (an update may have come).
+ */
+export function pickDsh(versionOf: (path: string) => Promise<string | undefined> = programVersion, all: string[] = findAllAcp('dsh'), now: number = Date.now()): Promise<{ path?: string; old?: { path: string; version: string } }> {
+  if (dshPick !== undefined && now - dshPick.at < 60_000 && versionOf === programVersion) return dshPick.pick
+  const pick = (async () => {
+    const seen = await Promise.all(all.map(async path => ({ path, version: await versionOf(path) })))
+    const known = seen.filter((s): s is { path: string; version: string } => s.version !== undefined)
+    // The newest; of the same version, the one found first.
+    const newest = (list: Array<{ path: string; version: string }>) => list.reduce<{ path: string; version: string } | undefined>((best, s) => (best === undefined || compareVersions(s.version, best.version) > 0 ? s : best), undefined)
+    const good = newest(known.filter(s => versionAtLeast(s.version, MIN_DSH)))
+    if (good !== undefined) return { path: good.path }
+    // None says a version (an unusual launcher): the first one, and see.
+    if (known.length === 0) return all[0] === undefined ? {} : { path: all[0] }
+    return { old: newest(known)! }
+  })()
+  if (versionOf === programVersion) dshPick = { at: now, pick }
+  return pick
+}
+
+/** The program to run: dsh, the newest that has `acp` (an old one only says so); OpenCode, where it is. */
+async function resolveProgram(id: AcpId): Promise<string> {
+  if (id === 'dsh') {
+    const { path, old } = await pickDsh()
+    if (path !== undefined) return path
+    if (old !== undefined) throw new Error(`这台电脑上的 dsh 是 ${old.version}，太旧了（${MIN_DSH} 以后才能这样接）。更新一下：命令行里运行 npm install -g @deepseek-ai/dsh@latest，或者装新版的 DeepSeek Harness`)
+  }
+  const path = findAcp(id)
+  if (path === undefined) throw new Error(`这台电脑上没有 ${ACP_PROGRAMS[id].name}`)
+  return path
 }
 
 /** Words for what the program said went wrong. */
 export function explainAcpError(id: AcpId, text: string): string {
   const name = ACP_PROGRAMS[id].name
+  // Already in plain words (an old dsh, nothing installed).
+  if (text.startsWith('这台电脑上')) return text
   if (/no API key|api[_ ]?key|credential/i.test(text)) return `${name} 里这个模型还没有 key：在 ${name} 里填好，或者在设置里换一个模型`
   if (/auth|log ?in|401|unauthori[sz]ed/i.test(text)) return id === 'opencode' ? 'OpenCode 还没登录：在终端里运行 opencode auth login' : `${name} 的登录过期了：打开 ${name} 重新登录`
   if (/rate|limit|quota|429|insufficient|balance/i.test(text)) return `${name} 的用量或余额到上限了，过一会儿再试，或者换一个模型`
@@ -142,9 +217,11 @@ class Connection {
     child.on('exit', code => done(code === 0 || code === null ? undefined : this.lastWords() || `退出码 ${code}`))
   }
 
-  /** The last lines it wrote to stderr (why it stopped, when it says). */
+  /** Why it stopped, from what it wrote to stderr: the line that says what went wrong, not the stack under it. */
   lastWords(): string {
-    return this.stderr.trim().split('\n').slice(-3).join(' ').slice(0, 400)
+    const lines = this.stderr.split('\n').map(l => l.trim()).filter(l => l !== '' && !/^at\s/.test(l) && !/^Node\.js v\d/.test(l) && !/^\^+$/.test(l))
+    const said = lines.find(l => /error|错误|失败|not found|cannot|无法|找不到/i.test(l)) ?? lines.at(-1) ?? ''
+    return said.slice(0, 300)
   }
 
   private read(chunk: string): void {
@@ -272,10 +349,8 @@ export interface AcpOptions {
 /** What she is told with who she is: here she talks, and work goes elsewhere. */
 export const TALK_ONLY = '（以上是你的设定，一直照着它说话。这里你只陪对方聊天：不要读写文件、不要运行命令、不要上网查东西；需要的话只用名字以 her 开头的那几个工具。回答用她的口吻，像说话一样，不要用 Markdown。）'
 
-function startProgram(options: Pick<AcpOptions, 'program' | 'path' | 'cwd' | 'spawn'>): ChildProcess {
+function startProgram(options: Pick<AcpOptions, 'program' | 'cwd' | 'spawn'>, path: string): ChildProcess {
   const program = ACP_PROGRAMS[options.program]
-  const path = options.path ?? findAcp(options.program)
-  if (path === undefined) throw new Error(`这台电脑上没有 ${program.name}`)
   mkdirSync(options.cwd, { recursive: true })
   const env = { ...process.env, ...program.env, ...(program.ownConfig === true ? { XDG_CONFIG_HOME: join(options.cwd, '.config') } : {}) }
   if (options.spawn !== undefined) return options.spawn(path, program.args, options.cwd, env)
@@ -307,7 +382,7 @@ async function applySettings(connection: Connection, sessionId: string, configOp
 
 /** The models a program offers here (it starts once, opens a conversation and stops). */
 export async function listAcpModels(options: Pick<AcpOptions, 'program' | 'path' | 'cwd' | 'spawn'>): Promise<{ models: AcpModel[]; current?: string }> {
-  const child = startProgram(options)
+  const child = startProgram(options, options.path ?? await resolveProgram(options.program))
   const connection = new Connection(child, () => {}, () => {})
   try {
     await handshake(connection)
@@ -395,7 +470,7 @@ export class AcpBrain implements FrontBrain {
 
   private async start(): Promise<{ connection: Connection; session: string }> {
     this.mcp ??= await startHerMcp(this.options.tools, entry => this.log(entry))
-    const child = startProgram(this.options)
+    const child = startProgram(this.options, this.options.path ?? await resolveProgram(this.options.program))
     const connection: Connection = new Connection(child, params => this.onUpdate(params), why => this.gone(connection, why))
     this.connection = connection
     this.toldContext = undefined
@@ -499,7 +574,7 @@ export class AcpBrain implements FrontBrain {
 
   /** One answer from a conversation of its own (no tools): her opening lines, "试一下". */
   async complete(system: string, user: string, _maxTokens: number): Promise<string> {
-    const child = startProgram(this.options)
+    const child = startProgram(this.options, this.options.path ?? await resolveProgram(this.options.program))
     let session: string | undefined
     let text = ''
     const connection = new Connection(child, params => {

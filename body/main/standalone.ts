@@ -17,6 +17,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { MAX_DESIGN_BYTES } from '../../src/core/design-pack.ts'
 import { PROVIDERS } from '../../src/engine/brains/providers.ts'
+import { pickDsh } from '../../src/engine/brains/acp.ts'
 import type { DesignPreview } from '../../src/engine/design-packs.ts'
 import type { DeskPlaces } from '../../src/protocol/index.ts'
 import { PetBrain, type PetState } from '../../src/standalone/pet-brain.ts'
@@ -202,6 +203,7 @@ export class Standalone {
     this.hands = new Hands({
       home,
       settings: () => this.brain.handsSettings(),
+      found: () => this.found ?? findHands(),
       access: () => this.loop.sourceAccess(),
       why: () => this.noHandsWhy(),
       loopHome: () => (this.loop.state().kind === 'bundled' ? this.loop.dataDir : undefined),
@@ -316,12 +318,19 @@ export class Standalone {
 
   /** Her part of the rules of ours, after a change to her hands or places (theirs is not touched). */
   private writeHands(): void {
-    if (this.loop.state().kind !== 'bundled') return
-    try {
-      writeHandRules(this.loop.rulesFile, this.brain.handsSettings(), findHands())
-    } catch (error) {
-      this.log({ event: 'hand-rules', error: (error as Error).message.slice(0, 200) })
-    }
+    void this.handsFound().then(found => {
+      if (this.loop.state().kind !== 'bundled') return
+      writeHandRules(this.loop.rulesFile, this.brain.handsSettings(), found)
+    }).catch(error => this.log({ event: 'hand-rules', error: (error as Error).message.slice(0, 200) }))
+  }
+
+  /** The hands found, kept for handing jobs over; dsh only when it is new enough to work (pickDsh). */
+  private found: Record<HandId, string | undefined> | undefined
+
+  private async handsFound(): Promise<Record<HandId, string | undefined>> {
+    const found = { ...findHands(), dsh: (await pickDsh()).path }
+    this.found = found
+    return found
   }
 
   /** Why she cannot hand a job over now, for her to say. */
@@ -355,7 +364,7 @@ export class Standalone {
     const job = await this.deskJob(key)
     if (job.session === undefined || job.path === undefined) throw new Error('这一件还没有能打开的对话')
     if (!/^[\w.:-]+$/.test(job.session)) throw new Error('对话号不对')
-    const program = findHands()[job.hand]
+    const program = (await this.handsFound())[job.hand]
     if (program === undefined) throw new Error('这台电脑上找不到那只手了')
     const args = job.hand === 'claude' ? ['--resume', job.session]
       : job.hand === 'codex' ? ['resume', job.session]
