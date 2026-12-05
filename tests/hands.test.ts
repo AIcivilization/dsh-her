@@ -46,6 +46,12 @@ test('her part of the rules: the source, a hand per agent, a rule per place and 
   assert.equal(one.tell, 'always', 'when it is done she is told, and says so')
   assert.equal(one.group, next.rules[2]!.group, 'one job at a time in a place')
   assert.deepEqual(next.channels, rules.channels)
+  // dsh as a hand: its own way where it can, through ACP on Windows (where `dsh headless` wants --profile).
+  const dshOn: HandsSettings = { hands: { dsh: { on: true, access: 'edit' } }, places: settings.places }
+  const mac = handRules(rules, dshOn, found('dsh'), 'darwin') as { agents: Record<string, Record<string, unknown>> }
+  assert.deepEqual(mac.agents['hand-dsh'], { name: 'dsh（她的手）', worker: 'mac', access: 'edit', use: 'dsh', program: '/bin/dsh' })
+  const win = handRules(rules, dshOn, found('dsh'), 'win32') as { agents: Record<string, Record<string, unknown>> }
+  assert.deepEqual(win.agents['hand-dsh'], { name: 'dsh（她的手）', worker: 'mac', access: 'edit', use: 'acp', command: ['/bin/dsh', '--profile', 'acp'] })
 
   // Written to the file: the folders are made, the file changes only when it has to.
   const dir = mkdtempSync(join(tmpdir(), 'her-hands-'))

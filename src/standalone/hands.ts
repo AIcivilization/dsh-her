@@ -120,10 +120,15 @@ export const JOB_PROMPT = [
   '做完了，回执第一行用一句口语写结论，二十个字以内，像跟主人说话一样（她会念给主人听），比如"整理好了，分成了四个文件夹"；后面可以写细节。',
 ].join('\n')
 
-/** The agent for a hand, for the loop's rules. */
-function agentFor(id: HandId, access: HandAccess, worker: string, path: string | undefined): Record<string, unknown> {
+/**
+ * The agent for a hand, for the loop's rules. dsh on Windows goes through
+ * ACP too: agent-autoloop's own dsh plugin runs `dsh headless`, which some
+ * dsh (seen on Windows) refuse without `--profile`.
+ */
+function agentFor(id: HandId, access: HandAccess, worker: string, path: string | undefined, platform: string): Record<string, unknown> {
   const base = { name: `${HAND_NAMES[id]}（她的手）`, worker, access }
   if (id === 'opencode') return { ...base, use: 'acp', command: [path ?? 'opencode', 'acp'] }
+  if (id === 'dsh' && platform === 'win32') return { ...base, use: 'acp', command: [path ?? 'dsh', '--profile', 'acp'] }
   return { ...base, use: id, ...(path === undefined ? {} : { program: path }) }
 }
 
@@ -133,14 +138,14 @@ function agentFor(id: HandId, access: HandAccess, worker: string, path: string |
  * channels) is left as it is. Folders are made when missing (a rule's folder
  * has to be there). Returns the rules file's new content.
  */
-export function handRules(rules: Record<string, unknown>, settings: HandsSettings, found: Record<HandId, string | undefined>): Record<string, unknown> {
+export function handRules(rules: Record<string, unknown>, settings: HandsSettings, found: Record<HandId, string | undefined>, platform: string = process.platform): Record<string, unknown> {
   const sources = { ...((rules.sources ?? {}) as Record<string, unknown>), [SOURCE]: { name: '她' } }
   const agents = Object.fromEntries(Object.entries((rules.agents ?? {}) as Record<string, { worker?: unknown }>).filter(([id]) => !id.startsWith(AGENT_PREFIX)))
   const worker = Object.values(agents).map(a => a.worker).find((w): w is string => typeof w === 'string')
   const kept = ((rules.rules ?? []) as Array<{ name?: unknown }>).filter(r => typeof r.name !== 'string' || !r.name.startsWith(RULE_PREFIX))
   const mine: Array<Record<string, unknown>> = []
   if (worker !== undefined) {
-    for (const id of usableHands(settings, found)) agents[`${AGENT_PREFIX}${id}`] = agentFor(id, settings.hands[id]!.access, worker, found[id])
+    for (const id of usableHands(settings, found)) agents[`${AGENT_PREFIX}${id}`] = agentFor(id, settings.hands[id]!.access, worker, found[id], platform)
     for (const place of settings.places) {
       for (const id of usableHands(settings, found)) {
         mine.push({

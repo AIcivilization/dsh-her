@@ -360,7 +360,7 @@ export class Standalone {
     const args = job.hand === 'claude' ? ['--resume', job.session]
       : job.hand === 'codex' ? ['resume', job.session]
         : job.hand === 'opencode' ? ['-s', job.session]
-          : ['tui', '--resume', job.session]
+          : ['--profile', 'tui', '--resume', job.session]
     if (process.platform === 'win32') {
       const quote = (s: string) => `"${s.replace(/"/g, '')}"`
       execFile('cmd.exe', ['/c', 'start', '""', '/D', job.path, 'cmd.exe', '/k', [quote(program), ...args].join(' ')], { windowsHide: false })

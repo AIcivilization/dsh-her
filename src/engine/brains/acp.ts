@@ -59,7 +59,8 @@ export const ACP_PROGRAMS: Record<AcpId, AcpProgram> = {
   dsh: {
     id: 'dsh',
     name: 'dsh',
-    args: ['acp'],
+    // The full form: some dsh (seen on Windows) want `--profile` and refuse the short `dsh acp`.
+    args: ['--profile', 'acp'],
     settings: { reasoning_effort: 'off' },
     usual: (home, platform, env) => platform === 'win32'
       ? [win32.join(env.APPDATA ?? win32.join(home, 'AppData', 'Roaming'), 'npm', 'dsh.cmd')]
