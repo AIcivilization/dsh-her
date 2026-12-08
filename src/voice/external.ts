@@ -1,7 +1,8 @@
 /**
  * Voices from outside (docs/设置页与编排设计.md §7): 讯飞, any service that
  * speaks the OpenAI audio API (many clouds and local servers do), a
- * GPT-SoVITS server of your own, or another dsh plugin that registers one.
+ * GPT-SoVITS server of your own, 小米 MiMo, or another dsh plugin that
+ * registers one (docs/声音插件约定.md).
  * Each can also listen (讯飞 听写, OpenAI-style transcription). A voice of
  * these is `ext:<provider>:<voice>`; the providers are in
  * `<home>/voices.json`, their keys in Secrets. Her mouth and moves follow
@@ -15,8 +16,8 @@ import WebSocket from 'ws'
 import { decodeWav, wavFromPcm16 } from '../core/wav.ts'
 import type { Secrets } from './secrets.ts'
 
-export type ProviderKind = 'xfyun' | 'openai' | 'sovits' | 'plugin'
-export const PROVIDER_KINDS: ProviderKind[] = ['xfyun', 'openai', 'sovits', 'plugin']
+export type ProviderKind = 'xfyun' | 'openai' | 'sovits' | 'mimo' | 'plugin'
+export const PROVIDER_KINDS: ProviderKind[] = ['xfyun', 'openai', 'sovits', 'mimo', 'plugin']
 
 export interface ProviderConfig {
   id: string
@@ -39,18 +40,89 @@ export interface VoicesConfig {
   providers: ProviderConfig[]
   /** Who listens: a provider id; none: the local recognition. */
   listen?: string
+  /** Voice plugins whose voices are not shown (each is shown until the person says not to). */
+  hidden?: string[]
 }
 
 /** The keys each kind needs, kept in Secrets as `<provider>.<field>`. */
-export const SECRET_FIELDS: Record<ProviderKind, string[]> = { xfyun: ['apiKey', 'apiSecret'], openai: ['apiKey'], sovits: [], plugin: [] }
+export const SECRET_FIELDS: Record<ProviderKind, string[]> = { xfyun: ['apiKey', 'apiSecret'], openai: ['apiKey'], sovits: [], mimo: ['apiKey'], plugin: [] }
 
-/** A voice another plugin gives her, through the `herVoices` service. */
+/** One voice a plugin offers (docs/声音插件约定.md): all but id and name may be left out. */
+export interface PluginVoiceEntry {
+  id: string
+  name: string
+  gender?: 'female' | 'male' | 'neutral' | 'unknown'
+  /** zh, en, ja … */
+  lang?: string
+  /** Where it comes from (讯飞, Edge, 克隆的 …): the page groups by it. */
+  source?: string
+  /** A few words a person picks by: 温柔、御姐、少年. */
+  tags?: string[]
+  /** Each sentence costs money. */
+  paid?: boolean
+  /** A cloned voice (someone's own). */
+  cloned?: boolean
+}
+
+/** Whether a plugin can speak now, and if not why and what to do. */
+export interface PluginStatus {
+  ready: boolean
+  reason?: string
+  fix?: string
+}
+
+/** A voice another plugin gives her, through the `herVoices` service (docs/声音插件约定.md). */
 export interface PluginVoice {
   id: string
   name: string
-  voices?: Array<{ id: string; name: string }>
-  synthesize(text: string, options: { voice: string; speed: number }): Promise<{ audio: Uint8Array; format: 'wav' | 'mp3'; durationMs?: number }>
+  /** Which version of the agreement it follows (1 now; left out: the first, with id and name only). */
+  api?: number
+  /** One line about it, for the page. */
+  about?: string
+  voices?: PluginVoiceEntry[]
+  status?(): PluginStatus
+  /** `emotion`: what she feels in this sentence (happy, sad, angry, surprised …), for one that can say it so. */
+  synthesize(text: string, options: { voice: string; speed: number; emotion?: string }): Promise<{ audio: Uint8Array; format: 'wav' | 'mp3'; durationMs?: number }>
   recognize?(pcm16: Uint8Array, sampleRate: number): Promise<string>
+}
+
+/** 小米 MiMo's own voices (MiMo-V2.5-TTS). */
+export const MIMO_VOICES: PluginVoiceEntry[] = [
+  { id: 'mimo_default', name: 'MiMo 默认', lang: 'zh' },
+  { id: '冰糖', name: '冰糖', lang: 'zh' },
+  { id: '茉莉', name: '茉莉', lang: 'zh' },
+  { id: '苏打', name: '苏打', lang: 'zh' },
+  { id: '白桦', name: '白桦', lang: 'zh' },
+  { id: 'Mia', name: 'Mia', gender: 'female', lang: 'en' },
+  { id: 'Chloe', name: 'Chloe', gender: 'female', lang: 'en' },
+  { id: 'Milo', name: 'Milo', gender: 'male', lang: 'en' },
+  { id: 'Dean', name: 'Dean', gender: 'male', lang: 'en' },
+]
+const MIMO_URL = 'https://api.xiaomimimo.com/v1/chat/completions'
+
+/** A plugin's voices, kept to what the page can show (whatever it sent). */
+export function cleanPluginVoices(raw: unknown): PluginVoiceEntry[] {
+  if (!Array.isArray(raw)) return []
+  const out: PluginVoiceEntry[] = []
+  for (const v of raw.slice(0, 2000)) {
+    const r = v as Record<string, unknown>
+    if (typeof r.id !== 'string' || r.id === '' || typeof r.name !== 'string') continue
+    const entry: PluginVoiceEntry = { id: r.id.slice(0, 200), name: r.name.slice(0, 80) }
+    if (r.gender === 'female' || r.gender === 'male' || r.gender === 'neutral') entry.gender = r.gender
+    if (typeof r.lang === 'string' && /^[\w-]{2,12}$/.test(r.lang)) entry.lang = r.lang
+    if (typeof r.source === 'string' && r.source.trim() !== '') entry.source = r.source.trim().slice(0, 40)
+    if (Array.isArray(r.tags)) entry.tags = r.tags.filter((t): t is string => typeof t === 'string').map(t => t.slice(0, 16)).slice(0, 8)
+    if (r.paid === true) entry.paid = true
+    if (r.cloned === true) entry.cloned = true
+    // The first agreement had no source: "音色 · 来源" in the name.
+    if (entry.source === undefined && entry.name.includes(' · ')) {
+      const at = entry.name.lastIndexOf(' · ')
+      entry.source = entry.name.slice(at + 3)
+      entry.name = entry.name.slice(0, at)
+    }
+    out.push(entry)
+  }
+  return out
 }
 
 export const isExtVoice = (id: string) => id.startsWith('ext:')
@@ -78,8 +150,9 @@ export function cleanVoices(raw: unknown): VoicesConfig {
     }
     providers.push(out)
   }
-  const listen = typeof v.listen === 'string' && providers.some(p => p.id === v.listen) ? v.listen : undefined
-  return { providers, ...(listen === undefined ? {} : { listen }) }
+  const listen = typeof v.listen === 'string' && /^[\w-]{1,30}$/.test(v.listen) ? v.listen : undefined
+  const hidden = Array.isArray((v as { hidden?: unknown }).hidden) ? ((v as { hidden: unknown[] }).hidden.filter((h): h is string => typeof h === 'string' && /^[\w-]{1,30}$/.test(h))) : []
+  return { providers, ...(listen === undefined ? {} : { listen }), ...(hidden.length === 0 ? {} : { hidden }) }
 }
 
 /** 讯飞's signed address (its WebSocket APIs): HMAC-SHA256 of host, date and request line with the APISecret. */
@@ -137,8 +210,32 @@ export class ExternalVoices {
     return [...this.config().providers.filter(p => p.kind !== 'plugin'), ...[...this.plugins.values()].map(p => ({ id: p.id, kind: 'plugin' as const, name: p.name }))]
   }
 
-  pluginVoices(): Array<{ provider: string; voices: Array<{ id: string; name: string }> }> {
-    return [...this.plugins.values()].map(p => ({ provider: p.id, voices: p.voices ?? [] }))
+  /** Every voice plugin there is now, as the page shows it: what it offers, whether it can speak, whether it is shown. */
+  pluginVoices(): Array<{ provider: string; name: string; about?: string; api: number; voices: PluginVoiceEntry[]; status: PluginStatus; shown: boolean; listens: boolean }> {
+    const hidden = new Set(this.config().hidden ?? [])
+    return [...this.plugins.values()].map(p => {
+      let status: PluginStatus = { ready: true }
+      let voices: PluginVoiceEntry[] = []
+      try {
+        voices = cleanPluginVoices(p.voices)
+        if (p.status !== undefined) status = p.status()
+      } catch (error) {
+        status = { ready: false, reason: `这个插件出错了：${(error as Error).message}` }
+      }
+      return { provider: p.id, name: p.name, ...(p.about === undefined ? {} : { about: String(p.about).slice(0, 200) }), api: p.api ?? 0, voices, status, shown: !hidden.has(p.id), listens: p.recognize !== undefined }
+    })
+  }
+
+  /** A voice's own name (for "正在用"), when it is one of these. */
+  nameOf(voiceId: string): string | undefined {
+    const parsed = parseExtVoice(voiceId)
+    if (parsed === undefined) return undefined
+    const provider = this.providers().find(p => p.id === parsed.provider)
+    if (provider === undefined) return undefined
+    const own = provider.kind === 'plugin'
+      ? this.pluginVoices().find(p => p.provider === provider.id)?.voices.find(v => v.id === parsed.voice)
+      : provider.kind === 'mimo' ? MIMO_VOICES.find(v => v.id === parsed.voice) : undefined
+    return own === undefined ? `${provider.name}·${parsed.voice || '默认'}` : `${own.name}（${provider.name}）`
   }
 
   private provider(id: string): ProviderConfig {
@@ -153,7 +250,7 @@ export class ExternalVoices {
     return value
   }
 
-  async synthesize(voiceId: string, text: string, speed: number): Promise<Spoken> {
+  async synthesize(voiceId: string, text: string, speed: number, emotion?: string): Promise<Spoken> {
     const parsed = parseExtVoice(voiceId)
     if (parsed === undefined) throw new Error(`不是外接的声音：${voiceId}`)
     const provider = this.provider(parsed.provider)
@@ -161,10 +258,13 @@ export class ExternalVoices {
       case 'xfyun': return this.xfyunSpeak(provider, parsed.voice, text, speed)
       case 'openai': return this.openaiSpeak(provider, parsed.voice, text, speed)
       case 'sovits': return this.sovitsSpeak(provider, text, speed)
+      case 'mimo': return this.mimoSpeak(provider, parsed.voice, text)
       case 'plugin': {
         const plugin = this.plugins.get(provider.id)
         if (plugin === undefined) throw new Error(`${provider.name} 那个插件没在运行`)
-        const out = await plugin.synthesize(text, { voice: parsed.voice, speed })
+        const status = plugin.status?.()
+        if (status !== undefined && !status.ready) throw new Error(`${provider.name}：${status.reason ?? '现在用不了'}${status.fix === undefined ? '' : `（${status.fix}）`}`)
+        const out = await plugin.synthesize(text, { voice: parsed.voice, speed, ...(emotion === undefined ? {} : { emotion }) })
         return { audio: out.audio, format: out.format, durationMs: out.durationMs ?? (out.format === 'wav' ? wavMs(out.audio) : Math.round(out.audio.byteLength / 6)) }
       }
     }
@@ -258,6 +358,24 @@ export class ExternalVoices {
       socket.on('error', error => { clearTimeout(timer); reject(error) })
     })
     return words.join('').trim()
+  }
+
+  /** 小米 MiMo (MiMo-V2.5-TTS): OpenAI-style chat, the words as the assistant's, WAV back; it cannot change speed. */
+  private async mimoSpeak(provider: ProviderConfig, voice: string, text: string): Promise<Spoken> {
+    const key = await this.secret(provider, 'apiKey')
+    const res = await fetch(MIMO_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'api-key': key },
+      body: JSON.stringify({ model: 'mimo-v2.5-tts', messages: [{ role: 'assistant', content: text }], audio: { format: 'wav', voice: voice || 'mimo_default' }, stream: false }),
+      signal: AbortSignal.timeout(60_000),
+    })
+    if (res.status === 401 || res.status === 403) throw new Error(`${provider.name} 不认这个 API Key：要小米 MiMo 开放平台的普通 API Key，Token Plan 的不行`)
+    if (res.status === 429) throw new Error(`${provider.name} 限流了，等一会儿再试`)
+    if (!res.ok) throw new Error(`${provider.name}：HTTP ${res.status} ${(await res.text().catch(() => '')).slice(0, 120)}`)
+    const data = ((await res.json()) as { choices?: Array<{ message?: { audio?: { data?: unknown } } }> }).choices?.[0]?.message?.audio?.data
+    if (typeof data !== 'string' || data === '') throw new Error(`${provider.name} 没有返回声音`)
+    const audio = new Uint8Array(Buffer.from(data, 'base64'))
+    return { audio, durationMs: wavMs(audio), format: 'wav' }
   }
 
   private async openaiSpeak(provider: ProviderConfig, voice: string, text: string, speed: number): Promise<Spoken> {

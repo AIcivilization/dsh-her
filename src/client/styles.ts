@@ -553,6 +553,11 @@ a.her-btn.disabled{opacity:.45;pointer-events:none}
 .her-playcard.on{border-color:${tint(OK, 55)};background:linear-gradient(${tint(OK, 7)},${tint(OK, 7)}),${LAYER1}}
 .her-playbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .her-stage-scroll{overflow-x:auto;margin:12px 0 4px;border:1px solid ${LINE};border-radius:12px}
+.her-voice-groups{display:flex;flex-direction:column;gap:4px;margin:6px 0 10px}
+.her-voice-groups .her-subtabs{flex-wrap:wrap;align-items:center;margin:0}
+.her-voice-group{font-size:11px;color:${FAINT};min-width:64px;letter-spacing:.04em}
+.her-voice-source{margin:10px 0 4px;font-size:12px;font-weight:600;color:${MUTED}}
+.her-grid button.paid small::after{content:'';display:inline-block;width:6px;height:6px;margin-left:4px;border-radius:50%;background:${WARN};vertical-align:middle}
 .her-map-scroll{overflow-x:auto;margin:8px -4px 4px;padding:0 4px}
 .her-map-table{border-collapse:separate;border-spacing:3px;font-size:12px}
 .her-map-table th{font-weight:500;color:${MUTED};text-align:center;padding:4px 6px;white-space:nowrap;cursor:default}

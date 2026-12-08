@@ -18,7 +18,7 @@ import type { PixelBackground, PixelLook } from '../core/pixel.ts'
 import type { PixelEntry } from './pixels.ts'
 import type { DraftSummary, DraftView } from './pixel-drafts.ts'
 import type { ChatView } from './pixel-chat.ts'
-import type { VoicesConfig } from '../voice/external.ts'
+import type { PluginStatus, PluginVoiceEntry, VoicesConfig } from '../voice/external.ts'
 import type { LibraryRow, Material } from './library.ts'
 import type { StageVersion } from './stage-store.ts'
 import type { CharacterCard } from './characters.ts'
@@ -40,7 +40,12 @@ export interface StageView {
 
 /** Outside voices for the page. `keys`: which are set ("xf.apiKey": true), never their values. */
 export interface VoicesView extends VoicesConfig {
-  plugins: Array<{ provider: string; voices: Array<{ id: string; name: string }> }>
+  /** Voice plugins (docs/声音插件约定.md): what each offers, whether it can speak, whether it is shown here. */
+  plugins: Array<{ provider: string; name: string; about?: string; api: number; voices: PluginVoiceEntry[]; status: PluginStatus; shown: boolean; listens: boolean }>
+  /** 小米 MiMo's own voices. */
+  mimoVoices: PluginVoiceEntry[]
+  /** 阿里云百炼's key comes from DASHSCOPE_API_KEY (the page cannot change it). */
+  dashscopeFromEnv: boolean
   keys: Record<string, boolean>
   /** Her voice now. */
   current: string
@@ -110,6 +115,8 @@ export interface StateView {
     status: string
     speaking: { status: string; service: string; error?: string }
     id: string
+    /** The name of her voice when it is an outside one (a plugin's, 小米 MiMo's …), not its id. */
+    extName?: string
     speed: number
     ming: MingStatus & { installed: boolean; settings: MingSettings; own: OwnVoice[] }
   }

@@ -11,6 +11,8 @@ import { desktopHere, desktopOffered, herApi, modelCatalog, playAudio, remotePag
 import { BodyManual } from './BodyManual.tsx'
 import { MingSection } from './MingVoice.tsx'
 import { VeilSliders } from './Places.tsx'
+import { DashscopeKey } from './VoiceServices.tsx'
+import type { VoicesView } from './api.ts'
 import { insideFolder, uploadFiles, worthSending, type UploadProgress } from './upload.ts'
 import { cardFromPng } from '../core/persona-card.ts'
 
@@ -487,11 +489,9 @@ export function KeyHelp({ state }: { state: StateView }) {
   }
   return (
     <div className="her-warn">
-      <p>她的声音用阿里云百炼（CosyVoice），还没有找到 API key，现在只用文字回答。</p>
-      {state.platform === 'darwin'
-        ? <p>在终端运行下面这条命令，按提示粘贴 key（两次，屏幕上不显示），不用重启：<br /><code>security add-generic-password -a dsh-her -s dsh-her-dashscope -w</code></p>
-        : <p>把 key 设成环境变量 <code>DASHSCOPE_API_KEY</code>，然后重启 dsh。</p>}
-      <p className="her-faint">key 不会存进任何文件，也不要贴到聊天里。</p>
+      <p>她的声音用阿里云百炼（CosyVoice），还没有 API Key，现在只用文字回答。</p>
+      <p>在「声音」页下面「你配的服务」的阿里云百炼里填 API Key（或者在上面"阿里云百炼"那个标签里填），不用重启。</p>
+      <p className="her-faint">key 存进系统钥匙串{state.platform === 'darwin' ? '' : '（这台电脑上是只有你能读的文件）'}，不要贴到聊天里。</p>
     </div>
   )
 }
@@ -506,7 +506,33 @@ export function VoicePicker({ state, apply, onSaved, saveLabel = '用这个声�
   // One service at a time (tabs), starting on the one she uses.
   /** 本机 Ming cannot run where dsh runs (Windows for now): its tab is grey. */
   const mingOff = state.voice.ming.state === 'unsupported'
-  const [service, setService] = useState<VoiceService>(mingOff && serviceOf(inUse.id) === 'ming' ? 'edge' : serviceOf(inUse.id))
+  /** A tab: a service of her own (edge, cosyvoice, ming), or one from outside, `ext:<provider>` (yours, or a plugin's). */
+  const tabOf = (id: string): string => (serviceOf(id) === 'ext' ? `ext:${id.split(':')[1] ?? ''}` : serviceOf(id))
+  const [service, setService] = useState<string>(mingOff && serviceOf(inUse.id) === 'ming' ? 'edge' : tabOf(inUse.id))
+  const [voices, setVoices] = useState<VoicesView>()
+  useEffect(() => {
+    const load = () => void herApi.voicesGet().then(r => { if (r.ok) setVoices(r) })
+    load()
+    // A service added or a plugin shown below: its tab appears here.
+    window.addEventListener('dsh-her:voices-changed', load)
+    return () => window.removeEventListener('dsh-her:voices-changed', load)
+  }, [])
+  const yours = voices?.providers ?? []
+  const plugins = (voices?.plugins ?? []).filter(p => p.shown)
+  /** A voice's name, an outside one's too. */
+  const labelOf = (id: string): string => {
+    if (serviceOf(id) !== 'ext') return voiceLabel(state, id)
+    if (id === inUse.id && state.voice.extName !== undefined) return state.voice.extName
+    const [, provider = '', voice = ''] = /^ext:([\w-]+):(.*)$/.exec(id) ?? []
+    const plugin = voices?.plugins.find(p => p.provider === provider)
+    const own = plugin?.voices.find(v => v.id === voice) ?? (yours.find(p => p.id === provider)?.kind === 'mimo' ? voices?.mimoVoices.find(v => v.id === voice) : undefined)
+    const where = plugin?.name ?? yours.find(p => p.id === provider)?.name ?? provider
+    return own === undefined ? `${where}·${voice || '默认'}` : `${own.name}（${where}）`
+  }
+  const paidOf = (id: string) => {
+    const [, provider = '', voice = ''] = /^ext:([\w-]+):(.*)$/.exec(id) ?? []
+    return voices?.plugins.find(p => p.provider === provider)?.voices.find(v => v.id === voice)?.paid === true
+  }
   const { status: speaking, error: speakingError } = state.voice.speaking
   const listen = async (which: string) => {
     setTrying(which)
@@ -523,32 +549,59 @@ export function VoicePicker({ state, apply, onSaved, saveLabel = '用这个声�
   const changed = trying !== inUse.id || speed !== inUse.speed
   return (
     <div>
-      <p className="her-now">正在用：<b>{voiceLabel(state, inUse.id)}</b>（{SERVICE_SHORT[serviceOf(inUse.id)]}，语速 {inUse.speed.toFixed(1)}）<Dot tone={speakingTone(speaking)} />{speakingShort(speaking)}</p>
+      <p className="her-now">正在用：<b>{labelOf(inUse.id)}</b>（{serviceOf(inUse.id) === 'ext' ? (plugins.some(p => inUse.id.startsWith(`ext:${p.provider}:`)) ? '声音插件' : '你配的服务') : SERVICE_SHORT[serviceOf(inUse.id)]}，语速 {inUse.speed.toFixed(1)}）<Dot tone={speakingTone(speaking)} />{speakingShort(speaking)}</p>
       {(speaking === 'no-key' || speaking === 'no-quota') && <KeyHelp state={state} />}
       {speaking === 'off' && <p className="her-warn">她的声音已关闭（插件设置里 voice.enabled 是 false），只用文字回答。</p>}
       {speaking === 'installing' && state.voice.speaking.service === 'edge' && <p className="her-muted">第一次用，正在准备 Edge 语音组件（一两分钟）…</p>}
       {speaking === 'failed' && <p className="her-warn">她的声音出错了：{speakingError ?? '未知原因'}。{state.voice.speaking.service === 'ming' ? '' : '会自动重试。'}</p>}
-      <div className="her-tabs her-subtabs">
-        {(['edge', 'cosyvoice', 'ming'] as VoiceService[]).map(id => (
-          <button key={id} className={`her-tab ${service === id ? 'on' : ''}`} disabled={id === 'ming' && mingOff} title={id === 'ming' && mingOff ? state.voice.ming.error : undefined} onClick={() => setService(id)}>
-            {SERVICE_SHORT[id]}{serviceOf(inUse.id) === id && <span className="her-badge her-badge-inline">在用</span>}
+      <div className="her-voice-groups">
+        <div className="her-tabs her-subtabs">
+          <span className="her-voice-group">自带的</span>
+          {(['edge', 'ming'] as VoiceService[]).map(id => (
+            <button key={id} className={`her-tab ${service === id ? 'on' : ''}`} disabled={id === 'ming' && mingOff} title={id === 'ming' && mingOff ? state.voice.ming.error : undefined} onClick={() => setService(id)}>
+              {SERVICE_SHORT[id]}{tabOf(inUse.id) === id && <span className="her-badge her-badge-inline">在用</span>}
+            </button>
+          ))}
+        </div>
+        <div className="her-tabs her-subtabs">
+          <span className="her-voice-group">你配的服务</span>
+          <button className={`her-tab ${service === 'cosyvoice' ? 'on' : ''}`} onClick={() => setService('cosyvoice')}>
+            阿里云百炼{tabOf(inUse.id) === 'cosyvoice' && <span className="her-badge her-badge-inline">在用</span>}
           </button>
-        ))}
-      </div>
-      {service === 'ming'
-        ? <MingSection state={state} apply={apply} inUse={inUse.id} trying={trying} {...(playing === undefined ? {} : { playing })} onListen={id => void listen(id)} />
-        : (
-          <div>
-            <label className="her-label">{SERVICE_NAMES[service]}</label>
-            <div className="her-grid">
-              {VOICES.filter(v => v.service === service).map(v => (
-                <button key={v.id} className={choiceClass(v.id, inUse.id, trying)} disabled={speaking === 'off'} onClick={() => void listen(v.id)}>
-                  {v.name}<small>{choiceNote(v.id, inUse.id, `${v.desc}${v.id === inUse.id ? '' : ' · 点一下试听'}`, playing)}</small>
-                </button>
-              ))}
-            </div>
+          {yours.map(p => (
+            <button key={p.id} className={`her-tab ${service === `ext:${p.id}` ? 'on' : ''}`} onClick={() => setService(`ext:${p.id}`)}>
+              {p.name}{tabOf(inUse.id) === `ext:${p.id}` && <span className="her-badge her-badge-inline">在用</span>}
+            </button>
+          ))}
+        </div>
+        {plugins.length > 0 && (
+          <div className="her-tabs her-subtabs">
+            <span className="her-voice-group">声音插件</span>
+            {plugins.map(p => (
+              <button key={p.provider} className={`her-tab ${service === `ext:${p.provider}` ? 'on' : ''}`} onClick={() => setService(`ext:${p.provider}`)}>
+                {p.name}{tabOf(inUse.id) === `ext:${p.provider}` && <span className="her-badge her-badge-inline">在用</span>}
+              </button>
+            ))}
           </div>
         )}
+      </div>
+      {service === 'ming' && <MingSection state={state} apply={apply} inUse={inUse.id} trying={trying} {...(playing === undefined ? {} : { playing })} onListen={id => void listen(id)} />}
+      {(service === 'edge' || service === 'cosyvoice') && (
+        <div>
+          <label className="her-label">{SERVICE_NAMES[service]}</label>
+          {service === 'cosyvoice' && voices !== undefined && voices.keys['dashscope.apiKey'] !== true && <DashscopeKey view={voices} onView={setVoices} />}
+          <div className="her-grid">
+            {VOICES.filter(v => v.service === service).map(v => (
+              <button key={v.id} className={choiceClass(v.id, inUse.id, trying)} disabled={speaking === 'off'} onClick={() => void listen(v.id)}>
+                {v.name}<small>{choiceNote(v.id, inUse.id, `${v.desc}${v.id === inUse.id ? '' : ' · 点一下试听'}`, playing)}</small>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {service.startsWith('ext:') && voices !== undefined && (
+        <OutsideVoices key={service} view={voices} tab={service.slice(4)} inUse={inUse.id} trying={trying} {...(playing === undefined ? {} : { playing })} off={speaking === 'off'} onListen={id => void listen(id)} />
+      )}
       <div className="her-row">
         <span className="her-muted">语速 {speed.toFixed(1)}</span>
         <input type="range" min={0.7} max={1.4} step={0.1} value={speed} onChange={e => setSpeed(Number(e.target.value))} />
@@ -556,13 +609,13 @@ export function VoicePicker({ state, apply, onSaved, saveLabel = '用这个声�
       </div>
       {changed && (
         <div className="her-pending">
-          <span>你在试「{voiceLabel(state, trying)}」{speed !== inUse.speed ? `，语速 ${speed.toFixed(1)}` : ''}，还没换上。</span>
-          <button className="her-btn primary" onClick={() => void save()}>{onSaved === undefined ? `换成「${voiceLabel(state, trying)}」` : saveLabel}</button>
+          <span>你在试「{labelOf(trying)}」{speed !== inUse.speed ? `，语速 ${speed.toFixed(1)}` : ''}，还没换上。{paidOf(trying) ? '这个音色收费：换上以后她每说一句都会计费。' : ''}</span>
+          <button className="her-btn primary" onClick={() => void save()}>{onSaved === undefined ? `换成「${labelOf(trying)}」` : saveLabel}</button>
           <button className="her-btn" onClick={() => { setTrying(inUse.id); setSpeed(inUse.speed) }}>不换了</button>
         </div>
       )}
       {!changed && onSaved !== undefined && <div className="her-row"><button className="her-btn primary" onClick={() => onSaved()}>{saveLabel}</button></div>}
-      <p className="her-faint">Edge 的声音免费，但不是微软公开的正式接口，可能哪天失效；百炼的声音更稳，要 key 和付费额度；本机 Ming 不联网、免费、能表达情绪，还能设计或克隆她自己的声音，但要先装（约 2 GB）。</p>
+      <p className="her-faint">Edge 的声音免费，但不是微软公开的正式接口，可能哪天失效；本机 Ming 不联网、免费、能表达情绪，还能设计或克隆她自己的声音，但要先装（约 2 GB）。你配的服务（百炼、小米 MiMo、讯飞……）要在下面填 key；声音插件是装在 dsh 里的别的插件，在下面「声音插件」里管。</p>
       {error !== undefined && <p className="her-error">{error}</p>}
     </div>
   )
@@ -846,6 +899,74 @@ export function MemoryView({ state, apply }: { state: StateView; apply: Apply })
         </div>
         {report !== undefined && <p className="her-muted">{report}</p>}
       </div>
+    </div>
+  )
+}
+
+/** A plugin's or a service's voices: searched, grouped by where they come from, each a click to hear. */
+function OutsideVoices({ view, tab, inUse, trying, playing, off, onListen }: { view: VoicesView; tab: string; inUse: string; trying: string; playing?: string; off: boolean; onListen: (id: string) => void }) {
+  const [query, setQuery] = useState('')
+  const [typed, setTyped] = useState('')
+  const plugin = view.plugins.find(p => p.provider === tab)
+  const mine = view.providers.find(p => p.id === tab)
+  if (plugin === undefined && mine === undefined) return <p className="her-muted">它不在了：插件没在运行，或者服务去掉了。</p>
+  const list = plugin?.voices ?? (mine?.kind === 'mimo' ? view.mimoVoices : undefined)
+  if (list === undefined) {
+    // 讯飞, OpenAI 兼容, GPT-SoVITS: no list to choose from; the voice's name is typed.
+    const id = `ext:${tab}:${typed.trim()}`
+    return (
+      <div>
+        <label className="her-label">{mine!.name}</label>
+        {mine!.kind !== 'sovits' && (
+          <div className="her-row">
+            <input className="her-input" style={{ flex: 1 }} placeholder={mine!.kind === 'xfyun' ? '发音人，比如 xiaoyan、aisjiuxu' : '音色，比如 alloy、nova'} value={typed} onChange={e => setTyped(e.target.value)} />
+            <button className="her-btn" disabled={off} onClick={() => onListen(id)}>试听</button>
+          </div>
+        )}
+        {mine!.kind === 'sovits' && <button className="her-btn" disabled={off} onClick={() => onListen(`ext:${tab}:`)}>试听（用参考音频）</button>}
+        {(view.keys[`${tab}.apiKey`] === false) && <p className="her-warn">还没填 key：在下面「你配的服务」里填。</p>}
+      </div>
+    )
+  }
+  const q = query.trim().toLowerCase()
+  const found = q === '' ? list : list.filter(v => `${v.name} ${v.source ?? ''} ${(v.tags ?? []).join(' ')} ${v.lang ?? ''} ${v.gender === 'female' ? '女' : v.gender === 'male' ? '男' : ''}`.toLowerCase().includes(q))
+  const groups = new Map<string, typeof found>()
+  for (const v of found) (groups.get(v.source ?? '') ?? groups.set(v.source ?? '', []).get(v.source ?? '')!).push(v)
+  let shown = 0
+  const SHOW = 240
+  return (
+    <div>
+      <div className="her-row">
+        <label className="her-label" style={{ margin: 0 }}>{plugin?.name ?? mine!.name}</label>
+        <span className="her-muted">{list.length} 个音色</span>
+        {list.length > 12 && <input className="her-input" style={{ flex: 1, minWidth: 140 }} placeholder="搜名字、来源、男女、温柔、御姐……" value={query} onChange={e => setQuery(e.target.value)} />}
+      </div>
+      {plugin !== undefined && !plugin.status.ready && <p className="her-warn">{plugin.name}现在用不了：{plugin.status.reason ?? '没说原因'}{plugin.status.fix === undefined ? '' : `（${plugin.status.fix}）`}</p>}
+      {mine?.kind === 'mimo' && view.keys[`${tab}.apiKey`] === false && <p className="her-warn">还没填小米 MiMo 的 API Key：在下面「你配的服务」里填。</p>}
+      {[...groups].map(([source, voices]) => {
+        const rest = Math.max(0, SHOW - shown)
+        const visible = voices.slice(0, rest)
+        shown += visible.length
+        if (visible.length === 0) return null
+        return (
+          <div key={source}>
+            {source !== '' && groups.size > 1 && <div className="her-voice-source">{source}<span className="her-faint"> · {voices.length}</span></div>}
+            <div className="her-grid">
+              {visible.map(v => {
+                const id = `ext:${tab}:${v.id}`
+                const about = [v.gender === 'female' ? '女声' : v.gender === 'male' ? '男声' : '', v.lang !== undefined && v.lang !== 'zh' ? v.lang : '', ...(v.tags ?? []).slice(0, 2), v.cloned ? '克隆的' : '', v.paid ? '收费' : ''].filter(Boolean).join(' · ')
+                return (
+                  <button key={v.id} className={`${choiceClass(id, inUse, trying)}${v.paid ? ' paid' : ''}`} disabled={off} onClick={() => onListen(id)}>
+                    {v.name}<small>{choiceNote(id, inUse, `${about === '' ? '' : `${about} · `}${id === inUse ? '' : '点一下试听'}`, playing)}</small>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )
+      })}
+      {found.length > SHOW && <p className="her-faint">只列了前 {SHOW} 个，搜一下找别的。</p>}
+      {found.length === 0 && <p className="her-muted">没有找到。</p>}
     </div>
   )
 }

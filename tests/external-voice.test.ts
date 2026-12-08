@@ -5,7 +5,7 @@ import { mkdtempSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { cleanVoices, ExternalVoices, parseExtVoice, xfyunUrl } from '../src/voice/external.ts'
+import { cleanPluginVoices, cleanVoices, ExternalVoices, MIMO_VOICES, parseExtVoice, SECRET_FIELDS, xfyunUrl } from '../src/voice/external.ts'
 import { Secrets } from '../src/voice/secrets.ts'
 import { encodeWav } from '../src/core/wav.ts'
 
@@ -35,7 +35,9 @@ test('the settings keep only what makes sense', () => {
   assert.deepEqual(clean.providers.map(p => p.id), ['xf', 'local', 'w'])
   assert.equal(clean.providers[1]!.baseUrl, 'http://127.0.0.1:9000/v1')
   assert.equal(clean.providers[2]!.baseUrl, undefined)
-  assert.equal(clean.listen, undefined)
+  // Who listens may be a plugin (not in this list): kept; one not running falls back to the local recognition.
+  assert.equal(clean.listen, 'missing')
+  assert.equal(cleanVoices({ providers: [], listen: 'bad id' }).listen, undefined)
   assert.deepEqual(parseExtVoice('ext:xf:x4_lingxiaolu'), { provider: 'xf', voice: 'x4_lingxiaolu' })
   assert.equal(parseExtVoice('zh-CN-XiaoxiaoNeural'), undefined)
 })
@@ -87,4 +89,49 @@ test('an OpenAI-style service and a GPT-SoVITS server speak and listen; a plugin
   off()
   await assert.rejects(voices.synthesize('ext:pl:any', 'x', 1), /没有这个语音服务/)
   server.close()
+})
+
+test('小米 MiMo is a service with a key; plugins can be hidden; what a plugin says of its voices is kept tidy', () => {
+  const clean = cleanVoices({ providers: [{ id: 'mimo1', kind: 'mimo', name: '小米' }], hidden: ['voice-engine', 'bad id', 3] })
+  assert.deepEqual(clean.providers.map(p => p.kind), ['mimo'])
+  assert.deepEqual(clean.hidden, ['voice-engine'])
+  assert.deepEqual(SECRET_FIELDS.mimo, ['apiKey'])
+  assert.ok(MIMO_VOICES.some(v => v.id === '冰糖'))
+  const voices = cleanPluginVoices([
+    { id: 'a', name: '晓晓 · 微软 Edge' },
+    { id: 'b', name: '灵小汐', source: '本机 Ming', gender: 'female', lang: 'zh', tags: ['温柔', 3], paid: false, cloned: true },
+    { id: 'c', name: '付费的', paid: true, gender: 'robot' },
+    { name: '没有 id' },
+  ])
+  assert.deepEqual(voices, [
+    { id: 'a', name: '晓晓', source: '微软 Edge' },
+    { id: 'b', name: '灵小汐', gender: 'female', lang: 'zh', source: '本机 Ming', tags: ['温柔'], cloned: true },
+    { id: 'c', name: '付费的', paid: true },
+  ])
+})
+
+test('a plugin voice: listed with its state, hidden when asked, its name for "正在用", its emotion passed on', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'her-ext-'))
+  const ext = new ExternalVoices(home, new Secrets(home, false))
+  let asked: unknown
+  ext.register({
+    id: 'voice-engine', name: '声音引擎', api: 1,
+    voices: [{ id: 'x1', name: '晓晓 · Edge' }],
+    status: () => ({ ready: true }),
+    synthesize: async (_text, options) => {
+      asked = options
+      return { audio: new Uint8Array(12000), format: 'mp3', durationMs: 900 }
+    },
+  })
+  ext.register({ id: 'broke', name: '坏的', status: () => ({ ready: false, reason: '没登录' }), synthesize: async () => ({ audio: new Uint8Array(), format: 'mp3' }) })
+  const [engine, broke] = ext.pluginVoices()
+  assert.deepEqual([engine!.name, engine!.api, engine!.voices[0]!.source, engine!.shown, engine!.status.ready], ['声音引擎', 1, 'Edge', true, true])
+  assert.equal(broke!.status.reason, '没登录')
+  assert.equal(ext.nameOf('ext:voice-engine:x1'), '晓晓（声音引擎）')
+  const spoken = await ext.synthesize('ext:voice-engine:x1', '你好', 1.1, 'happy')
+  assert.equal(spoken.durationMs, 900)
+  assert.deepEqual(asked, { voice: 'x1', speed: 1.1, emotion: 'happy' })
+  await assert.rejects(ext.synthesize('ext:broke:y', '你好', 1), /没登录/)
+  ext.save({ providers: [], hidden: ['voice-engine'] })
+  assert.equal(ext.pluginVoices()[0]!.shown, false)
 })

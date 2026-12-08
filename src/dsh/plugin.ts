@@ -55,7 +55,8 @@ import { SKIN_TEMPLATE, SKIN_TEMPLATE_SVG, skinReadme } from '../core/skin-guide
 import { designTools, herLookTools, undoSvg, type DesignDeps } from './design-tools.ts'
 import { DesignSession } from './design-session.ts'
 import { Secrets } from '../voice/secrets.ts'
-import { cleanVoices, ExternalVoices, SECRET_FIELDS, type PluginVoice } from '../voice/external.ts'
+import { cleanVoices, ExternalVoices, MIMO_VOICES, SECRET_FIELDS, type PluginVoice } from '../voice/external.ts'
+import { keepCloudKeyIn, readCloudKey } from '../voice/cloud-key.ts'
 import { cleanIntro, introPixel, type IntroSettings } from '../core/intro.ts'
 import { Pixels } from './pixels.ts'
 import { PixelDrafts } from './pixel-drafts.ts'
@@ -1169,11 +1170,14 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
   /** Voices and listening from outside services; their keys in the keychain (or secrets.json). */
   const secrets = new Secrets(paths.root)
   const externalVoices = new ExternalVoices(paths.root, secrets)
+  // 阿里云百炼's key, typed on the 声音 page: the keychain on a Mac (the item it always read), the key file elsewhere.
+  keepCloudKeyIn(() => secrets.get('dashscope'))
   const voicesView = async () => {
     const config = externalVoices.config()
     const keys: Record<string, boolean> = {}
     for (const p of config.providers) for (const field of SECRET_FIELDS[p.kind]) keys[`${p.id}.${field}`] = await secrets.has(`${p.id}.${field}`)
-    return { ...config, plugins: externalVoices.pluginVoices(), keys, current: character.voice.id }
+    keys['dashscope.apiKey'] = process.env.DASHSCOPE_API_KEY?.trim() ? true : (await readCloudKey()) !== undefined
+    return { ...config, plugins: externalVoices.pluginVoices(), keys, current: character.voice.id, mimoVoices: MIMO_VOICES, dashscopeFromEnv: Boolean(process.env.DASHSCOPE_API_KEY?.trim()) }
   }
   /** Her opening clip (§4.5): on or off, which one, every time or once a day, also when dsh's page opens. */
   const introFile = introFileOf(paths.root, cid)
@@ -1410,7 +1414,7 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
         character,
         model: target === undefined ? null : { provider: target.provider, model: target.model, ...(target.reasoningEffort === undefined ? {} : { effort: target.reasoningEffort }), chosen: character.model !== undefined },
         voice: {
-          status: voice?.status ?? 'off', speaking: voice?.speaking ?? { status: 'off', service: serviceOf(character.voice.id) }, id: character.voice.id, speed: character.voice.speed,
+          status: voice?.status ?? 'off', speaking: voice?.speaking ?? { status: 'off', service: serviceOf(character.voice.id) }, id: character.voice.id, speed: character.voice.speed, ...(() => { const name = externalVoices.nameOf(character.voice.id); return name === undefined ? {} : { extName: name } })(),
           ming: { ...(ming?.status ?? { state: 'stopped' }), installed: ming?.installed ?? false, settings: ownVoices.settings(), own: ownVoices.list() },
         },
         body: {
@@ -1554,6 +1558,12 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
       return voicesView()
     },
     voicesSecret: async (provider, field, value) => {
+      // 阿里云百炼: one key for all, the item it has always read.
+      if (provider === 'dashscope' && field === 'apiKey') {
+        await secrets.set('dashscope', value)
+        log({ event: 'voice-key', provider, field, set: value.trim() !== '' })
+        return voicesView()
+      }
       const known = externalVoices.config().providers.find(p => p.id === provider)
       if (known === undefined || !SECRET_FIELDS[known.kind].includes(field)) throw new Error('这个服务没有这一项')
       await secrets.set(`${provider}.${field}`, value)

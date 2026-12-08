@@ -142,7 +142,8 @@ export class Voice {
   async synthesize(text: string, cues: Cue[] = []): Promise<Synthesized | undefined> {
     if (!this.config.enabled || text === '') return undefined
     if ((this.speakingState === 'no-key' || this.speakingState === 'no-quota') && Date.now() - this.keyCheckedAt < KEY_RECHECK_MS) return undefined
-    const emotion = serviceOf(this.config.voice) === 'ming' ? cues.find(c => c.kind === 'emotion')?.name : undefined
+    // Her feeling in this sentence: a Ming voice and an outside one that can say it so use it.
+    const emotion = serviceOf(this.config.voice) === 'ming' || serviceOf(this.config.voice) === 'ext' ? cues.find(c => c.kind === 'emotion')?.name : undefined
     const key = `${this.config.voice}|${this.config.speed}|${emotion ?? ''}|${text}`
     const cached = this.cache.get(key)
     if (cached !== undefined) return cached
@@ -205,7 +206,7 @@ export class Voice {
       }
       if (serviceOf(voice) === 'ext') {
         if (this.external === undefined) throw new Error('外接语音还没准备好')
-        const audio = await this.external.synthesize(voice, text, speed)
+        const audio = await this.external.synthesize(voice, text, speed, emotion)
         this.mark('ready')
         return audio
       }

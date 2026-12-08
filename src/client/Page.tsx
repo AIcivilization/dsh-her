@@ -16,7 +16,7 @@ import { StageEditor } from './StageEditor.tsx'
 import { SkinCard } from './SkinCard.tsx'
 import { PixelCard } from './PixelCard.tsx'
 import { Showcase, SheetCard } from './Showcase.tsx'
-import { VoiceServices } from './VoiceServices.tsx'
+import { VoicePlugins, VoiceServices } from './VoiceServices.tsx'
 import { CharacterStrip, onChanging, switchCharacter, type Changing } from './Characters.tsx'
 import { PlacesRow } from './Places.tsx'
 import { AllSettings, type Tile } from './Overview.tsx'
@@ -331,7 +331,8 @@ function Manage({ state, apply, onWizard }: { state: StateView; apply: Apply; on
           {section === 'voice' && (
             <>
               <Card><VoicePicker state={state} apply={apply} saveLabel="用这个声音" /></Card>
-              <Card title="外接的语音服务" badge={<span className="her-faint">讯飞、OpenAI 兼容、GPT-SoVITS、别的插件</span>}><VoiceServices state={state} apply={apply} /></Card>
+              <Card title="你配的服务" badge={<span className="her-faint">阿里云百炼、小米 MiMo、讯飞、OpenAI 兼容、GPT-SoVITS</span>}><VoiceServices state={state} apply={apply} /></Card>
+              <Card title="声音插件" badge={<span className="her-faint">装在 dsh 里、给她声音的插件</span>}><VoicePlugins /></Card>
             </>
           )}
           {section === 'memory' && <MemoryView state={state} apply={apply} />}
@@ -397,7 +398,7 @@ function Manage({ state, apply, onWizard }: { state: StateView; apply: Apply; on
               <Card title="听你说话" badge={<><Dot tone={toneOf(state.voice.status)} />{listeningText(state.voice.status)}</>}>
                 {here ? <MicCheck state={state} /> : <p className="her-muted">身体连上之后才能用麦克风。</p>}
               </Card>
-              <LinkRow icon="voices" title="换一家来听" text="讯飞听写、OpenAI 兼容的识别：在「声音」页下面的「外接的语音服务」里选。" onClick={() => go('voice')} />
+              <LinkRow icon="voices" title="换一家来听" text="讯飞听写、OpenAI 兼容的识别、声音插件：在「声音」页下面的「你配的服务」里选。" onClick={() => go('voice')} />
             </>
           )}
           {section === 'initiative' && <InitiativeCard state={state} apply={apply} />}
