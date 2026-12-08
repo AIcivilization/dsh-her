@@ -160,6 +160,8 @@ export interface StateView {
   /** Her last reply failed with no words (the model had no key, no quota …): why, and what to do. */
   problem?: { text: string; at: number }
   memory: { facts: Fact[]; episodes: Episode[]; diary: string[]; lastDigestDay: string | null }
+  /** 素材跟人物走 (docs/设计图与整体整理.md §7): handed out to each character, or taken back to one for all. */
+  materials: { state: 'moved' | 'reverted' | 'none'; at?: number }
 }
 
 export interface ApiRuntime {
@@ -170,6 +172,9 @@ export interface ApiRuntime {
   /** A persona card someone has, written up as her name and persona (not saved). */
   personaFromCard(text: string): Promise<PersonaFromCard>
   talkNew(): Promise<void>
+  /** 回到整理前, and handing out again: the brain starts again after either. */
+  materialsUndo(): void
+  materialsRedo(): void
   talkResume(id: string): Promise<void>
   /** Ask a dsh page to open this conversation (the next one that checks in). */
   talkOpen(): void
@@ -478,6 +483,14 @@ export function apiHandlers(rt: ApiRuntime): Record<string, Handler> {
     '/off': async body => {
       if (typeof body.off !== 'boolean') throw new ApiError('缺少 off')
       rt.setOff(body.off)
+      return withState()
+    },
+    '/materials/undo': async () => {
+      rt.materialsUndo()
+      return withState()
+    },
+    '/materials/redo': async () => {
+      rt.materialsRedo()
       return withState()
     },
     '/talk/state': async () => ({ talk: rt.state().talk }),

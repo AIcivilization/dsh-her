@@ -33,7 +33,7 @@
 import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
 import { createHash } from 'node:crypto'
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { basename, dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -46,7 +46,8 @@ import { listPacks, loadSettings } from '../pack/settings.ts'
 import { listLooks } from '../pack/looks.ts'
 import { emptyStage, missingMaterials, parseStage, Picker, renameMaterial, resolveStage, stageFromLook, stageFromPack, type Scene, type When } from '../pack/stage.ts'
 import { compileStage, readPlay, removeStageLook, STAGE_LOOK, STAGE_LOOK_ID, writePlay } from './stage-play.ts'
-import { Library, type LibraryRow } from './library.ts'
+import type { LibraryRow } from './library.ts'
+import { copyMaterials, materialsLibrary, moveLibrary, moveState, introFileOf, undoMove } from './materials-move.ts'
 import { safeSkinCss, Skins } from './skins.ts'
 import { makeZip } from '../core/zip.ts'
 import { SKIN_TEMPLATE, SKIN_TEMPLATE_SVG, skinReadme } from '../core/skin-guide.ts'
@@ -204,6 +205,13 @@ export function apply(ctx: Context, config: HerConfig): void {
   const people = new Characters(paths.root, paths.characters, { cid: config.character.id, name: config.character.name })
   let fiber: { dispose: () => Promise<void> } | undefined
   let changing: Promise<void> = Promise.resolve()
+  // 素材跟人物走 (docs/设计图与整体整理.md §7): the shared 素材库 handed out, once, before anyone uses it.
+  try {
+    const report = moveLibrary(paths.root, { cids: people.list().map(c => c.cid), active: people.active(), first: people.first })
+    if (report !== undefined && Object.keys(report.moved).length > 0) ctx.logger.info(`dsh-her: 素材分给了人物 ${JSON.stringify(report.moved)}（${report.shared} 个几个人物都用）`)
+  } catch (error) {
+    ctx.logger.warn(`dsh-her: could not hand the 素材库 out to the characters (${(error as Error).message})`)
+  }
   const start = () => {
     fiber = ctx.plugin({ name: 'dsh-her-character', apply: (inner: Context) => run(inner, config, people, switchTo) })
   }
@@ -1096,7 +1104,7 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
     })
   }
   const uploadsDir = join(paths.root, 'uploads')
-  const library = new Library(paths.root)
+  const library = materialsLibrary(paths.root, cid)
   // 编排 goes with the character. The one made before there were several is the first character's.
   if (cid === people.first && !existsSync(join(dir, 'stages')) && existsSync(join(paths.root, 'stages'))) {
     try {
@@ -1123,7 +1131,8 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
     const materials = library.all()
     const packs = listPacks(paths.packs).map(p => ({ id: p.packId, name: p.name, layer: p.layer }))
     const missing = stage === undefined ? [] : [
-      ...missingMaterials(stage, Object.fromEntries(Object.entries(materials).map(([row, list]) => [row, list.map(m => m.name)]))),
+      // A material answers to its name, its id and its files' names (an older 编排 names `海边-透明`).
+      ...missingMaterials(stage, Object.fromEntries(Object.entries(materials).map(([row, list]) => [row, list.flatMap(m => [m.name, m.id, ...m.files.map(f => f.replace(/\.[^.]+$/, ''))])]))),
       ...stage.scenes.flatMap(scene => Object.values(scene.cells).flatMap(cell => cell.use.filter(u => u.startsWith('pack:') && !packs.some(p => `pack:${p.id}` === u)).map(u => `${scene.name}那一格用的外形 ${u.slice(5)} 已经不在了`))),
     ]
     return { ...(stage === undefined ? {} : { stage }), problems, library: materials, missing, packs: packs.filter(p => !p.id.startsWith(`${STAGE_LOOK}-`)), versions: stages.versions(), playing: readPlay(dir).on, playNotes }
@@ -1143,7 +1152,7 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
     return { ...config, plugins: externalVoices.pluginVoices(), keys, current: character.voice.id }
   }
   /** Her opening clip (§4.5): on or off, which one, every time or once a day, also when dsh's page opens. */
-  const introFile = join(paths.root, 'intro.json')
+  const introFile = introFileOf(paths.root, cid)
   const introSettings = (): IntroSettings => {
     try {
       return cleanIntro(JSON.parse(readFileSync(introFile, 'utf8')))
@@ -1345,7 +1354,7 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
 
   /** 设计包 (docs/设计包格式.md): others' designs in, hers out. */
   const designs = new DesignPacks({
-    home: paths.root, charactersDir: paths.characters, version: PLUGIN_VERSION, library, skins, people,
+    home: paths.root, charactersDir: paths.characters, version: PLUGIN_VERSION, library, libraryOf: other => materialsLibrary(paths.root, other), skins, people,
     current: () => ({ cid, dir, character }),
     intro: () => { const settings = introSettings(); return { ...(settings.source === 'skin' ? {} : { source: settings.source }), when: settings.when } },
     setIntro: (source, when) => saveIntro(cleanIntro({ ...introSettings(), on: true, source, when })),
@@ -1405,6 +1414,7 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
         skin: (() => { const id = skins.current(); return id === undefined ? null : skins.get(id)?.skin.name ?? null })(),
         stagePlaying: readPlay(dir).on,
         memory: { facts, episodes, diary, lastDigestDay: memory.lastDigestDay() ?? null },
+        materials: (() => { const moved = moveState(paths.root); return moved === undefined ? { state: 'none' as const } : { state: moved.state, at: moved.at } })(),
       }
     },
     saveCharacter: patch => {
@@ -1463,6 +1473,18 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
       return parsed
     },
     talkNew: () => newConversation(),
+    materialsUndo: () => {
+      const list = people.list()
+      const back = undoMove(paths.root, { cids: list.map(p => p.cid), active: cid, names: Object.fromEntries(list.map(p => [p.cid, p.name])) })
+      log({ event: 'materials', action: 'undo', back })
+      // Everything that read her materials reads the shared ones now.
+      setTimeout(() => switchTo(cid), 200)
+    },
+    materialsRedo: () => {
+      const report = moveLibrary(paths.root, { cids: people.list().map(p => p.cid), active: cid, first: people.first }, true)
+      log({ event: 'materials', action: 'redo', moved: report?.moved ?? {} })
+      setTimeout(() => switchTo(cid), 200)
+    },
     talkResume: id => resumeConversation(id),
     talkOpen: () => openConversation(),
     talkSplit: change => {
@@ -1482,7 +1504,7 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
       return { sessionId }
     },
     libraryUndo: (row, name) => {
-      if (!undoSvg(paths.root, library, row, name)) throw new Error('没有上一版')
+      if (!undoSvg(library, row, name)) throw new Error('没有上一版')
       applyStage()
       return stageView()
     },
@@ -1591,11 +1613,24 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
         voice: { ...character.voice },
         ...(copy && character.model !== undefined ? { model: character.model } : {}),
         ...(copy && character.look !== undefined ? { look: character.look } : {}),
+        ...(copy && character.sheet !== undefined ? { sheet: character.sheet } : {}),
         onboarded: true,
       }
       const problem = invalidCharacter(next)
       if (problem !== undefined) throw new Error(problem)
       const made = people.create(next)
+      // A copy has her materials (linked, no room taken), her 编排 and her opening clip.
+      if (copy) {
+        try {
+          copyMaterials(paths.root, cid, made)
+          if (existsSync(join(dir, 'stages', 'stage.json'))) {
+            mkdirSync(join(paths.characters, made, 'stages'), { recursive: true })
+            copyFileSync(join(dir, 'stages', 'stage.json'), join(paths.characters, made, 'stages', 'stage.json'))
+          }
+        } catch (error) {
+          log({ event: 'character', action: 'copy-materials', error: (error as Error).message })
+        }
+      }
       log({ event: 'character', action: 'new', made })
       return made
     },
@@ -1647,10 +1682,18 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
       return stageView()
     },
     libraryRename: (row, from, to) => {
-      library.rename(row, from, to)
-      // 编排 follows the new name (saved as a new version, so it can be taken back).
+      const renamed = library.rename(row, from, to)
+      // 编排 follows the new names, its transparent versions' too (saved as a new version, so it can be taken back).
       const { stage } = stages.load()
-      if (stage !== undefined && renameMaterial(stage, row, from, to.trim())) stages.save(stage)
+      if (stage !== undefined && renamed.map(([a, b]) => renameMaterial(stage, row, a, b)).some(Boolean)) stages.save(stage)
+      // So do her 三视图 and her opening clip.
+      for (const [a, b] of renamed) {
+        if (row === 'sheet' && character.sheet === a) {
+          character = { ...character, sheet: b }
+          saveCharacter(dir, character)
+        }
+        if (row === 'intro' && introSettings().source === a) saveIntro({ ...introSettings(), source: b })
+      }
       applyStage()
       return stageView()
     },

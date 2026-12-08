@@ -10,7 +10,8 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { DESIGN_FORMAT, DESIGN_ROWS, freeName, planDesign, versionAtLeast, type DesignManifest, type DesignPlan, type DesignRow } from '../core/design-pack.ts'
-import { invalidCharacter, type Character } from '../core/character.ts'
+import { invalidCharacter, saveCharacter, type Character } from '../core/character.ts'
+import { cleanIntro } from '../core/intro.ts'
 import { makeZip, readZip, type ZipEntry } from '../core/zip.ts'
 import { parseStage, renameMaterial, type Stage } from '../pack/stage.ts'
 import type { Characters } from './characters.ts'
@@ -26,6 +27,8 @@ export interface DesignDepsDisk {
   /** This dsh-her's version, for a pack that needs a newer one. */
   version: string
   library: Library
+  /** A character's own materials (a new one's, when a pack brings her). */
+  libraryOf: (cid: string) => Library
   skins: Skins
   people: Characters
   /** The character of now: who, her folder, what she is. */
@@ -151,7 +154,8 @@ export class DesignPacks {
   apply(token: string, choice: DesignChoice): { record: InstalledDesign; notes: string[] } {
     const plan = this.plan(token)
     const m = plan.manifest
-    const { library, skins } = this.deps
+    const { skins } = this.deps
+    let library = this.deps.library
     const notes: string[] = []
     const renamed: Record<string, Record<string, string>> = {}
     const put = (row: DesignRow, only?: string): number => {
@@ -174,16 +178,12 @@ export class DesignPacks {
     }
     const record: InstalledDesign = { id: m.id, name: m.name, version: m.version, author: m.author, license: m.license, ...(m.homepage === undefined ? {} : { homepage: m.homepage }), at: Date.now(), materials: 0 }
     const withCharacter = choice.character && m.character !== undefined
-    if (withCharacter || (choice.materials && m.character === undefined)) {
-      for (const row of DESIGN_ROWS) if (row !== 'intro') record.materials += put(row)
-    }
     if (withCharacter) {
       const c = m.character!
       const now = this.deps.current().character
       let next: Character = {
         name: c.name, persona: c.persona, callYou: c.callYou ?? now.callYou, pronoun: c.pronoun ?? now.pronoun,
         voice: c.voice ?? now.voice, onboarded: true,
-        ...(c.sheet === undefined ? {} : { sheet: renamed.sheet?.[c.sheet] ?? c.sheet }),
       }
       // A voice this dsh-her does not know: hers of now.
       if (invalidCharacter(next) !== undefined) next = { ...next, voice: now.voice }
@@ -192,6 +192,10 @@ export class DesignPacks {
       const cid = this.deps.people.create(next)
       record.cid = cid
       record.character = c.name
+      // Her materials are hers (docs/设计图与整体整理.md §4.1).
+      library = this.deps.libraryOf(cid)
+      for (const row of DESIGN_ROWS) if (row !== 'intro') record.materials += put(row)
+      if (c.sheet !== undefined) saveCharacter(join(this.deps.charactersDir, cid), { ...next, sheet: renamed.sheet?.[c.sheet] ?? c.sheet })
       const parsed = plan.stage === undefined ? undefined : parseStage(plan.stage).stage
       if (parsed !== undefined) {
         const stage = parsed as Stage
@@ -200,12 +204,21 @@ export class DesignPacks {
         new StageStore(dir).save(stage)
         writePlay(dir, { on: true })
       } else if (plan.stage !== undefined) notes.push('编排用不了，人物装好了但没有编排')
-    } else if (plan.stage !== undefined && !choice.character) notes.push('编排跟着人物走：没装人物，编排就没装')
+    } else {
+      if (choice.materials && m.character === undefined) for (const row of DESIGN_ROWS) if (row !== 'intro') record.materials += put(row)
+      if (plan.stage !== undefined && !choice.character) notes.push('编排跟着人物走：没装人物，编排就没装')
+    }
     if (choice.skin && plan.skinFiles.length > 0) {
       const { id, skipped } = skins.importFiles(plan.skinFiles, [m.id, m.name])
       record.skinId = id
       if (skipped.length > 0) notes.push(`皮肤里没收的文件：${skipped.join('、')}`)
       if (choice.wearSkin) skins.use(id)
+    }
+    // The opening clip is the new character's when she came too, else hers of now.
+    const setIntro = (source: string, when: 'every' | 'daily') => {
+      if (record.cid === undefined) return this.deps.setIntro(source, when)
+      const file = join(this.deps.charactersDir, record.cid, 'intro.json')
+      writeFileSync(file, `${JSON.stringify(cleanIntro({ ...this.deps.intro(), on: true, source, when, dsh: true }))}\n`)
     }
     // 像素动画: each file once, whichever part asked for it.
     const pixelIds = new Map<string, string>()
@@ -227,11 +240,11 @@ export class DesignPacks {
     if (choice.intro && m.intro?.material !== undefined) {
       record.materials += put('intro', m.intro.material)
       const name = renamed.intro?.[m.intro.material] ?? m.intro.material
-      if (choice.setIntro && library.path('intro', name) !== undefined) this.deps.setIntro(name, m.intro.when)
+      if (choice.setIntro && library.path('intro', name) !== undefined) setIntro(name, m.intro.when)
     }
     if (choice.intro && m.intro?.pixel !== undefined) {
       const id = pixel(m.intro.pixel)
-      if (id !== undefined && choice.setIntro) this.deps.setIntro(`pixel:${id}`, m.intro.when)
+      if (id !== undefined && choice.setIntro) setIntro(`pixel:${id}`, m.intro.when)
     }
     if (choice.pixelBackground === true && m.background !== undefined) {
       const id = pixel(m.background.pixel)

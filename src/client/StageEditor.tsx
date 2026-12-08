@@ -221,10 +221,13 @@ export function StageEditor({ part = 'table', onLibrary, onGuide, sheet, onSheet
   )
 }
 
+/** A name in 编排 means this material: its name, its id, or one of its files' names (an older one names `海边-透明`). */
+const isMaterial = (m: { name: string; id: string; files: string[] }, use: string) => m.name === use || m.id === use || m.files.some(f => f.replace(/\.[^.]+$/, '') === use)
+
 const packName = (view: StageView, use: string) => view.packs.find(p => `pack:${p.id}` === use)?.name ?? use.slice(5)
 function missingIn(view: StageView, row: Row, use: string): boolean {
   if (use.startsWith('pack:')) return !view.packs.some(p => `pack:${p.id}` === use)
-  return !(view.library[row as Exclude<Row, 'skin'>] ?? []).some(m => m.name === use)
+  return !(view.library[row as Exclude<Row, 'skin'>] ?? []).some(m => isMaterial(m, use))
 }
 
 /** A small screen: the desktop behind, the pet in front, dsh on the right with her small picture on its chat box. */
@@ -236,7 +239,7 @@ function Thumb({ view, stage, scene }: { view: StageView; stage: Stage; scene: S
     if (use === undefined) return null
     // A whole look: its name on the desktop, her mark elsewhere (no picture of it here).
     if (use.startsWith('pack:')) return row === 'desktop' ? <div className={`${className} her-thumb-text`}>{packName(view, use)}</div> : <div className="her-thumb-her">她</div>
-    const material = view.library[row].find(m => m.name === use)
+    const material = view.library[row].find(m => isMaterial(m, use))
     if (material === undefined) return null
     return material.kind === 'video'
       ? <video className={className} src={`${fileUrl(row, use)}#t=0.1`} muted preload="metadata" playsInline />
@@ -264,7 +267,7 @@ function BigStage({ view, stage, onPlace }: { view: StageView; stage: Stage; onP
   const [place, setPlace] = useState<PetPlace>(saved ?? DEFAULT_PLACE)
   const base = stage.scenes[0]!
   const petUse = base.cells.pet?.use[0]
-  const petInfo = petUse === undefined ? undefined : view.library.pet.find(m => m.name === petUse)?.info
+  const petInfo = petUse === undefined ? undefined : view.library.pet.find(m => isMaterial(m, petUse))?.info
   const aspect = petInfo?.width !== undefined && petInfo.height !== undefined ? petInfo.width / petInfo.height : 0.6
   const drag = (event: ReactPointerEvent, how: 'move' | 'size') => {
     event.preventDefault()
@@ -420,7 +423,8 @@ function LibraryRow({ row, view, stage, onView, sheet, onSheet }: { row: LibRow;
   const [progress, setProgress] = useState<UploadProgress>()
   const [error, setError] = useState<string>()
   const materials = view.library[row] ?? []
-  const usedIn = (name: string) => (row === 'sheet' ? [] : stage.scenes.filter(s => s.cells[row]?.use.includes(name)).map(s => s.name))
+  /** The scenes a material is in: by its name, its id, or one of its files' names (an older 编排 names `海边-透明`). */
+  const usedIn = (m: (typeof materials)[number]) => (row === 'sheet' ? [] : stage.scenes.filter(s => s.cells[row]?.use.some(u => isMaterial(m, u))).map(s => s.name))
   /** "抠掉背景": a transparent copy beside the original. */
   const keyOut = async (name: string) => {
     setKeying(name)
@@ -457,14 +461,14 @@ function LibraryRow({ row, view, stage, onView, sheet, onSheet }: { row: LibRow;
       {materials.length === 0 ? <p className="her-faint">还没有。</p> : (
         <div className={`her-clips ${row}`}>
           {materials.map(m => {
-            const used = usedIn(m.name)
+            const used = usedIn(m)
             return (
               <div key={m.name} className="her-clip">
                 {m.kind === 'video'
                   ? <video src={fileUrl(row, m.name)} muted loop preload="metadata" playsInline onMouseEnter={e => void e.currentTarget.play().catch(() => {})} onMouseLeave={e => { e.currentTarget.pause(); e.currentTarget.currentTime = 0 }} />
                   : <img src={fileUrl(row, m.name)} alt={m.name} className="her-clip-img" />}
                 <div><b>{m.name}</b></div>
-                <div className="her-faint">{m.info === undefined ? '正在看规格…' : [m.info.width === undefined ? undefined : `${m.info.width}×${m.info.height}`, m.info.durationMs === undefined ? undefined : `${(m.info.durationMs / 1000).toFixed(1)} 秒`, m.info.alpha === true ? '透明背景' : undefined].filter(Boolean).join(' · ')}</div>
+                <div className="her-faint">{m.info === undefined ? '正在看规格…' : [m.info.width === undefined ? undefined : `${m.info.width}×${m.info.height}`, m.info.durationMs === undefined ? undefined : `${(m.info.durationMs / 1000).toFixed(1)} 秒`, m.info.alpha === true ? (m.files.length > 1 ? '透明背景（抠好的，原图也留着）' : '透明背景') : undefined].filter(Boolean).join(' · ')}</div>
                 <div className="her-faint">{row === 'sheet' ? (sheet === m.name ? <span className="her-tag ok">她的三视图</span> : '参考图') : used.length === 0 ? '还没用上' : `用在：${used.join('、')}`} · {(m.size / 1024 / 1024).toFixed(1)} MB</div>
                 {(m.warnings ?? []).map(w => <div key={w} className="her-warn" style={{ fontSize: 12 }}>⚠ {w}</div>)}
                 <div className="her-row">

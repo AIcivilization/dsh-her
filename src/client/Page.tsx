@@ -223,7 +223,7 @@ const ABOUT: Record<Section, string> = {
   memory: '她记得的关于你的事。聊天时她会自己记；这里可以确认、让她忘掉。',
   look: '她长什么样：选一个现成的形象，或者导入你自己做的。',
   stage: '什么时候显示什么：一行一类东西，一列一个场景。',
-  library: '编排用的图片、视频和 SVG 都放在这里，还有她的三视图。',
+  library: '编排用的图片、视频和 SVG 都放在这里，还有她的三视图。每个人物有自己的一份。',
   guide: '要做哪些图和视频、多大、有什么要求，每一样都有能直接复制的提示词。',
   skin: '换整个 dsh 的样子，和她出场时播的开机动画。',
   pixels: '把照片、视频变成会动的像素画：导出 GIF 发微信当表情，或者放在 dsh 对话后面、当开机动画。',
@@ -237,7 +237,7 @@ const ABOUT: Record<Section, string> = {
 }
 
 /** The pages that are one character's own (the others are shared by all of them). */
-const OWN = new Set<Section>(['voice', 'memory', 'look', 'stage', 'initiative', 'talk', 'model'])
+const OWN = new Set<Section>(['voice', 'memory', 'look', 'stage', 'library', 'initiative', 'talk', 'model'])
 
 /** "设置…" on the body's menu names one of the four old pages: where each lands now. */
 const FROM_MENU: Record<SettingsPage, Section> = { home: 'home', engine: 'model', her: 'persona', stage: 'stage' }
@@ -402,6 +402,18 @@ function Manage({ state, apply, onWizard }: { state: StateView; apply: Apply; on
                 <BodyStatus state={state} apply={apply} />
                 <p className="her-faint">她出现在哪儿（壁纸里、桌面上、dsh中、dsh对话框上、菜单栏图标），在「总览」那张图下面的开关里选。</p>
               </Card>
+              {state.materials.state !== 'none' && (
+                <Card title="素材放在哪儿">
+                  <div className="her-setrow">
+                    {state.materials.state === 'moved'
+                      ? <div><b>每个人物有自己的素材</b><span>以前所有人物共用一个素材库；{state.materials.at === undefined || state.materials.at === 0 ? '' : `${new Date(state.materials.at).toLocaleDateString()} `}整理时分给了各个人物：谁的编排、三视图、开机动画用到，就给谁，谁都没用到的给了当时的人物。整理前的样子记下来了，可以回去。</span></div>
+                      : <div><b>所有人物共用一个素材库</b><span>你回到了整理前。想让每个人物有自己的素材，就再整理一次。</span></div>}
+                    {state.materials.state === 'moved'
+                      ? <button className="her-btn" onClick={() => { if (window.confirm('回到整理前？所有人物的素材放回一个共用的素材库（整理后新加的也一起放回去，同名不同的文件会带上人物的名字），她会重新启动一下。')) void apply(herApi.materialsUndo()) }}>回到整理前</button>
+                      : <button className="her-btn" onClick={() => void apply(herApi.materialsRedo())}>再整理一次</button>}
+                  </div>
+                </Card>
+              )}
               <Card title="重新设置">
                 <div className="her-setrow">
                   <div><b>重新走一遍向导</b><span>七步：检查、身体、外形、人设、声音、麦克风、放在哪里。现有的设置都留着。</span></div>

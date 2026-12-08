@@ -42,7 +42,7 @@ function engine() {
   const skins = new Skins(home)
   let intro: { source?: string; when: 'every' | 'daily' } = { when: 'daily' }
   const designs = new DesignPacks({
-    home, charactersDir, version: '0.9.0', library, skins, people,
+    home, charactersDir, version: '0.9.0', library, libraryOf: cid => Library.at(join(charactersDir, cid, 'materials')), skins, people,
     current: () => ({ cid: 'sample', dir: join(charactersDir, 'sample'), character: loadCharacter(join(charactersDir, 'sample'), her) }),
     intro: () => intro, setIntro: (source, when) => { intro = { source, when } }, examine: () => {},
   })
@@ -91,14 +91,19 @@ test('looked at first, then the chosen parts go in: a new character with her 编
   assert.equal(made.callYou, '阿文')
   assert.equal(made.voice.id, 'zh-CN-XiaoyiNeural')
   assert.equal(made.sheet, '三视图')
-  // Hers was kept; the pack's came in under another name, and her 编排 follows it.
+  // Her materials are her own: nothing to rename, nothing of the other's touched.
   assert.equal(readFileSync(join(e.home, 'library', 'avatar', '发呆.png'), 'utf8'), 'mine')
-  assert.ok(existsSync(join(e.home, 'library', 'avatar', '发呆（樱花糖）.png')))
+  assert.ok(existsSync(join(e.charactersDir, cid, 'materials', 'avatar', '发呆.png')))
+  assert.ok(!existsSync(join(e.home, 'library', 'avatar', '发呆（樱花糖）.png')))
   const saved = new StageStore(join(e.charactersDir, cid)).load().stage!
-  assert.deepEqual(saved.scenes[0]!.cells.avatar!.use, ['发呆（樱花糖）'])
+  assert.deepEqual(saved.scenes[0]!.cells.avatar!.use, ['发呆'])
   assert.equal(readPlay(join(e.charactersDir, cid)).on, true)
   assert.equal(e.skins.current(), record.skinId)
-  assert.deepEqual(e.intro(), { source: '出场', when: 'every' })
+  // Her opening clip is hers; the one of now is left as it was.
+  assert.deepEqual(e.intro(), { when: 'daily' })
+  const hers = JSON.parse(readFileSync(join(e.charactersDir, cid, 'intro.json'), 'utf8')) as { on: boolean; source: string; when: string }
+  assert.deepEqual([hers.on, hers.source, hers.when], [true, '出场', 'every'])
+  assert.ok(existsSync(join(e.charactersDir, cid, 'materials', 'intro', '出场.webm')))
   assert.equal(e.designs.installed()[0]!.author, '某人')
   assert.throws(() => e.designs.apply(preview.token, { character: true, switchTo: false, skin: false, wearSkin: false, intro: false, setIntro: false, materials: false }), /没有这个设计包/)
 })

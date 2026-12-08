@@ -61,18 +61,18 @@ const text = (v: unknown, what: string) => {
 const ROWS = ['avatar', 'desktop', 'pet', 'intro', 'sheet']
 
 /** Keep the SVG as it is now before it is written over, so it can be taken back. */
-export function keepSvgVersion(home: string, row: string, file: string, path: string): void {
-  const dir = join(home, 'library', '.history', row)
+export function keepSvgVersion(libraryRoot: string, row: string, file: string, path: string): void {
+  const dir = join(libraryRoot, '.history', row)
   mkdirSync(dir, { recursive: true })
   copyFileSync(path, join(dir, `${file}.${Date.now()}`))
 }
 
 /** Put back the SVG from before the last change; whether there was one. */
-export function undoSvg(home: string, library: Library, row: string, name: string): boolean {
+export function undoSvg(library: Library, row: string, name: string): boolean {
   const path = library.path(row, name)
   if (path === undefined || !path.endsWith('.svg')) return false
   const file = path.split(/[/\\]/).pop()!
-  const dir = join(home, 'library', '.history', row)
+  const dir = join(library.root, '.history', row)
   if (!existsSync(dir)) return false
   const versions = readdirSync(dir).filter(f => f.startsWith(`${file}.`)).sort((a, b) => Number(b.slice(file.length + 1)) - Number(a.slice(file.length + 1)))
   if (versions[0] === undefined) return false
@@ -89,7 +89,7 @@ export function writeSvg(deps: DesignDeps, row: string, name: string, svg: strin
   const target = deps.library.target(row, `${name}.svg`)
   if (target === undefined) throw new Error('名字不能有 / \\ : * ? " < > |，也不能以 . 开头')
   const file = target.split(/[/\\]/).pop()!
-  if (existsSync(target)) keepSvgVersion(deps.home, row, file, target)
+  if (existsSync(target)) keepSvgVersion(deps.library.root, row, file, target)
   mkdirSync(join(target, '..'), { recursive: true })
   writeFileSync(target, clean)
   void deps.library.examine(row as LibraryRow, name).catch(() => undefined)
