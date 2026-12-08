@@ -553,6 +553,45 @@ a.her-btn.disabled{opacity:.45;pointer-events:none}
 .her-playcard.on{border-color:${tint(OK, 55)};background:linear-gradient(${tint(OK, 7)},${tint(OK, 7)}),${LAYER1}}
 .her-playbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .her-stage-scroll{overflow-x:auto;margin:12px 0 4px;border:1px solid ${LINE};border-radius:12px}
+.her-map-scroll{overflow-x:auto;margin:8px -4px 4px;padding:0 4px}
+.her-map-table{border-collapse:separate;border-spacing:3px;font-size:12px}
+.her-map-table th{font-weight:500;color:${MUTED};text-align:center;padding:4px 6px;white-space:nowrap;cursor:default}
+.her-map-table th.custom{cursor:pointer;color:${INK}}
+.her-map-table th.custom:hover,.her-map-table th.on{text-decoration:underline}
+.her-map-table th.off{opacity:.5}
+.her-map-row{white-space:nowrap;padding:0 8px 0 0;text-align:left}
+.her-map-row span{font-weight:600;margin-right:6px}
+.her-map-row input{vertical-align:middle}
+.her-map-cell{width:84px;min-width:84px;height:58px;border-radius:9px;border:1px solid ${LINE};background:${LAYER1};text-align:center;vertical-align:middle;cursor:pointer;padding:3px;overflow:hidden}
+.her-map-cell:hover{border-color:${tint(INK, 50)}}
+.her-map-cell.on{border-color:${INK};box-shadow:0 0 0 1px ${INK}}
+.her-map-cell.no{background:none;border-style:dashed;border-color:${tint(TEXT, 8)};cursor:default}
+.her-map-no{color:${FAINT}}
+.her-map-add{font-size:18px;color:${INK}}
+.her-map-same{color:${FAINT};font-size:11px}
+.her-map-fill{position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:50px}
+.her-map-fill video,.her-map-fill img{max-width:100%;max-height:50px;border-radius:6px;object-fit:contain}
+.her-map-fill i{position:absolute;right:2px;bottom:2px;font-style:normal;font-size:10px;padding:0 5px;border-radius:999px;background:${INK};color:${ON_INK}}
+.her-map-fill .her-chip{white-space:normal;line-height:1.3}
+.her-map.compact .her-map-cell{width:70px;min-width:70px;height:48px}
+.her-map.compact .her-map-fill{height:40px}
+.her-map.compact .her-map-fill video,.her-map.compact .her-map-fill img{max-height:40px}
+.her-map-panel{margin-top:10px;padding:12px 14px;border:1px solid ${tint(INK, 40)};border-radius:12px;background:${LAYER1};display:flex;flex-direction:column;gap:8px}
+.her-map-items{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.her-map-pack{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:90px;border-radius:8px;background:${FIELD};text-align:center;font-size:12px}
+.her-map-pack small{color:${MUTED}}
+.her-map-pack.bad{color:${DANGER}}
+.her-map-intro{display:grid;grid-template-columns:minmax(0,260px) 1fr;gap:10px;align-items:start}
+@container (max-width:620px){.her-map-intro{grid-template-columns:1fr}}
+.her-map-guide-item{border-top:1px solid ${LINE};padding-top:8px;margin-top:8px}
+.her-map-foot{margin-top:10px;flex-wrap:wrap}
+.her-follow{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}
+.her-follow li{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:10px;border:1px solid ${LINE}}
+.her-follow li>div{flex:1;min-width:0;display:flex;flex-direction:column}
+.her-follow li>div span{color:${MUTED};font-size:12px}
+.her-follow li.ok{opacity:.6}
+.her-follow li.next{border-color:${tint(INK, 50)}}
+.her-follow-mark{width:20px;height:20px;flex:none;border-radius:50%;border:1px solid ${LINE};display:grid;place-items:center;color:${OK};font-size:12px}
 .her-stage-table{border-collapse:separate;border-spacing:0;font-size:12px;min-width:100%}
 .her-stage-table th,.her-stage-table td{border-right:1px solid ${LINE};border-bottom:1px solid ${LINE};padding:8px;vertical-align:top;text-align:left;font-weight:400;min-width:150px;max-width:210px}
 .her-stage-table tr:last-child td{border-bottom:none}

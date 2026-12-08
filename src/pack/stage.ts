@@ -43,11 +43,15 @@ export type When =
   | { on: 'random'; everyMinutes: [number, number] }
   | { on: 'she-chooses' }
   | { on: 'you-ask' }
+  /** Days of the week: 0 Sunday … 6 Saturday. */
+  | { on: 'days'; days: number[] }
+  /** Days of the year, `MM-DD` to `MM-DD` (both in; it may go over the new year). */
+  | { on: 'dates'; from: string; to: string }
   /** Every one of these at once ("早上 7–10 点，并且你在用电脑"). */
   | { on: 'all'; of: When[] }
 
 export type WhenKind = When['on']
-export const WHEN_KINDS: WhenKind[] = ['her-speaking', 'you-speaking', 'thinking', 'touched', 'back', 'opening', 'active', 'idle', 'hours', 'quiet-hours', 'random', 'she-chooses', 'you-ask', 'all']
+export const WHEN_KINDS: WhenKind[] = ['her-speaking', 'you-speaking', 'thinking', 'touched', 'back', 'opening', 'active', 'idle', 'hours', 'quiet-hours', 'random', 'she-chooses', 'you-ask', 'days', 'dates', 'all']
 
 /** How long a scene stays: played once, as long as its condition holds, or some minutes. */
 export type Hold = 'once' | 'while' | { minutes: number }
@@ -104,6 +108,9 @@ export interface Situation {
   /** You are at the computer, or have not touched it for a while; undefined: not known. */
   user?: 'active' | 'idle'
   hour: number
+  /** The day of the week (0 Sunday) and of the year (`MM-DD`), for `days` and `dates`. */
+  day?: number
+  date?: string
   quiet?: boolean
   /** Scenes chosen by her or by you (or by chance) that are still holding. */
   chosen?: string[]
@@ -122,6 +129,8 @@ function holds(when: When, now: Situation, sceneId: string): boolean {
     case 'hours': return inHours(when.hours, now.hour)
     case 'quiet-hours': return now.quiet === true
     case 'random': case 'she-chooses': case 'you-ask': return now.chosen?.includes(sceneId) === true
+    case 'days': return now.day !== undefined && when.days.includes(now.day)
+    case 'dates': return now.date !== undefined && inDates(when.from, when.to, now.date)
     case 'all': return when.of.length > 0 && when.of.every(w => holds(w, now, sceneId))
   }
 }
@@ -186,6 +195,16 @@ export function emptyStage(name: string): Stage {
   return { format: STAGE_FORMAT, name, rows: [...ROWS], scenes: [{ id: 'base', name: '初始', cells: {} }] }
 }
 
+const MONTH_DAY = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
+
+/** Whether `date` (`MM-DD`) is from `from` to `to`, both in; over the new year when `to` comes before `from`. */
+export function inDates(from: string, to: string, date: string): boolean {
+  return from <= to ? date >= from && date <= to : date >= from || date <= to
+}
+
+/** Today as `days` and `dates` read it. */
+export const dayOf = (now: Date) => ({ day: now.getDay(), date: `${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}` })
+
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 function readWhen(raw: unknown, where: string, problems: string[]): When | undefined {
@@ -200,6 +219,14 @@ function readWhen(raw: unknown, where: string, problems: string[]): When | undef
   }
   if (on === 'hours' && (typeof raw.hours !== 'string' || !/^\s*\d{1,2}\s*-\s*\d{1,2}\s*$/.test(raw.hours))) {
     problems.push(`${where}：时间段要写成 "23-7" 这样`)
+    return undefined
+  }
+  if (on === 'days' && (!Array.isArray(raw.days) || raw.days.length === 0 || !raw.days.every(d => Number.isInteger(d) && (d as number) >= 0 && (d as number) <= 6))) {
+    problems.push(`${where}：星期要写成 "days": [0 到 6 的数]（0 是星期日）`)
+    return undefined
+  }
+  if (on === 'dates' && (typeof raw.from !== 'string' || typeof raw.to !== 'string' || !MONTH_DAY.test(raw.from) || !MONTH_DAY.test(raw.to))) {
+    problems.push(`${where}：日期要写成 "from": "01-28", "to": "02-04"`)
     return undefined
   }
   if (on === 'random') {
@@ -280,6 +307,8 @@ export function missingMaterials(stage: Stage, library: Record<string, readonly 
   const out: string[] = []
   for (const scene of stage.scenes) {
     for (const [row, cell] of Object.entries(scene.cells)) {
+      // A skin is one of 皮肤's, not a material.
+      if (row === 'skin') continue
       for (const name of cell.use) {
         if (name.startsWith('pack:')) continue
         if (!(library[row] ?? []).includes(name)) out.push(`${scene.name}那一格用了"${name}"，${ROW_NAMES[row as KnownRow] ?? row}的素材库里没有`)

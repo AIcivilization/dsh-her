@@ -14,32 +14,65 @@ import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
 import { cleanPlace, LOOK_FORMAT, type Look, type LookScene, type LookWhen } from '../pack/look.ts'
-import { layerOf, type Cell, type Scene, type Stage, type When } from '../pack/stage.ts'
+import { inDates, layerOf, type Cell, type Scene, type Stage, type When } from '../pack/stage.ts'
 import { ffmpegCommand, h264Sync } from '../pack/media.ts'
 import type { Library } from './library.ts'
 
 export const STAGE_LOOK = 'stage'
 export const STAGE_LOOK_ID = `look:${STAGE_LOOK}`
 
-/** A stage condition as a look's rule, when a look can say it. */
-function lookWhen(whens: readonly When[] | undefined): LookWhen | undefined | 'none' {
+/**
+ * What the look is made for: today (the brain makes it again each day, so
+ * 星期 and 日期 are settled here) and the quiet hours (夜里) as hours.
+ */
+export interface CompileDay {
+  day: number
+  date: string
+  /** The quiet hours as a look's hours, `23-9`. */
+  quiet?: string
+}
+
+/** The quiet hours (minutes from midnight) as whole hours a look can say: 23:30–8:30 is 23–9. */
+export const quietAsHours = (from: number, to: number): string => `${Math.floor(from / 60) % 24}-${Math.ceil(to / 60) % 24}`
+
+/**
+ * A stage condition as a look's rule, when a look can say it; 'never' when
+ * it cannot hold today (a 星期 or 日期 that is not today's).
+ */
+function lookWhen(whens: readonly When[] | undefined, today?: CompileDay): LookWhen | undefined | 'none' | 'never' {
   if (whens === undefined || whens.length === 0) return 'none'
   // Chosen by her, by you or by chance: the brain sends the bodies there, the look needs no rule.
   if (whens.every(w => w.on === 'she-chooses' || w.on === 'you-ask' || w.on === 'random')) return 'none'
-  for (const when of whens) {
+  /** One condition: a rule, nothing to add ('none': it holds all of today), or it cannot be said / never holds. */
+  const one = (when: When): LookWhen | 'none' | 'never' | undefined => {
     if (when.on === 'hours') return { hours: when.hours }
+    if (when.on === 'quiet-hours') return today?.quiet === undefined ? undefined : { hours: today.quiet }
     if (when.on === 'active' || when.on === 'idle') return { user: when.on }
+    if (when.on === 'days') return today === undefined ? undefined : when.days.includes(today.day) ? 'none' : 'never'
+    if (when.on === 'dates') return today === undefined ? undefined : inDates(when.from, when.to, today.date) ? 'none' : 'never'
     if (when.on === 'all') {
       const out: LookWhen = {}
       for (const part of when.of) {
-        if (part.on === 'hours') out.hours = part.hours
-        else if (part.on === 'active' || part.on === 'idle') out.user = part.on
-        else return undefined
+        const got = one(part)
+        if (got === undefined || got === 'never') return got
+        if (got === 'none') continue
+        if (got.hours !== undefined) out.hours = got.hours
+        if (got.user !== undefined) out.user = got.user
       }
-      return out
+      return Object.keys(out).length === 0 ? 'none' : out
     }
+    return undefined
   }
-  return undefined
+  let never = false
+  for (const when of whens) {
+    const got = one(when)
+    if (got === 'never') {
+      never = true
+      continue
+    }
+    if (got !== undefined) return got
+  }
+  return never ? 'never' : undefined
 }
 
 /**
@@ -109,7 +142,7 @@ function packFromCell(home: string, packsDir: string, library: Library, row: 'de
  * stage. Returns what could not be played yet, in words; undefined look when
  * nothing in it can be shown.
  */
-export function compileStage(stage: Stage, home: string, packsDir: string, library: Library, packIds: readonly string[]): { look?: Look; notes: string[] } {
+export function compileStage(stage: Stage, home: string, packsDir: string, library: Library, packIds: readonly string[], today?: CompileDay): { look?: Look; notes: string[] } {
   const notes: string[] = []
   // The packs made last time go; this stage makes its own.
   if (existsSync(packsDir)) for (const entry of readdirSync(packsDir)) if (entry.startsWith(`${STAGE_LOOK}-`)) rmSync(join(packsDir, entry), { recursive: true, force: true })
@@ -131,7 +164,9 @@ export function compileStage(stage: Stage, home: string, packsDir: string, libra
       if (scene.cells.desktop !== undefined || scene.cells.pet !== undefined) notes.push(`${scene.name}：她开口、被碰这类一下子的事，现在只换头像，桌面和宠物先不跟着换`)
       return
     }
-    const when = index === 0 ? 'none' : lookWhen(scene.when)
+    const when = index === 0 ? 'none' : lookWhen(scene.when, today)
+    // A 星期 or 日期 that is not today's: not in today's look.
+    if (when === 'never') return
     if (when === undefined) {
       notes.push(`${scene.name}：这种时机（比如安静时段）桌面和宠物还跟不上，只换头像`)
       return

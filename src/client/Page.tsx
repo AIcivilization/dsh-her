@@ -19,7 +19,9 @@ import { Showcase, SheetCard } from './Showcase.tsx'
 import { VoiceServices } from './VoiceServices.tsx'
 import { CharacterStrip, onChanging, switchCharacter, type Changing } from './Characters.tsx'
 import { PlacesRow } from './Places.tsx'
-import { AllSettings, IntroAndBackground, type Tile } from './Overview.tsx'
+import { AllSettings, type Tile } from './Overview.tsx'
+import { DesignMap } from './DesignMap.tsx'
+import { FollowAlong } from './FollowAlong.tsx'
 import { MaterialGuide } from './MaterialGuide.tsx'
 import { DesignPacks } from './DesignPacks.tsx'
 import { onPageRequest, takePage } from './open-page.ts'
@@ -201,7 +203,10 @@ function Wizard({ state, apply, onDone }: { state: StateView; apply: Apply; onDo
  * on top, a list on the left in four groups, one thing on the right at a
  * time. Nothing folds; what needs doing shows on 总览 and as a dot in the list.
  */
-type Section = 'home' | 'persona' | 'voice' | 'memory' | 'look' | 'stage' | 'library' | 'guide' | 'skin' | 'pixels' | 'designs' | 'workshop' | 'speak' | 'initiative' | 'talk' | 'model' | 'about'
+type Section = 'home' | 'persona' | 'voice' | 'memory' | 'map' | 'look' | 'stage' | 'library' | 'guide' | 'skin' | 'pixels' | 'designs' | 'workshop' | 'speak' | 'initiative' | 'talk' | 'model' | 'about'
+/** Pages not in the menu now (docs/设计图与整体整理.md §2.1): reached from 设计图, which stays lit while on them. */
+const UNDER_MAP = new Set<Section>(['look', 'stage', 'library', 'guide', 'workshop'])
+const UNDER_MAP_LABEL: Partial<Record<Section, string>> = { look: '形象包', stage: '编排表（高级）', library: '全部素材', guide: '素材指南', workshop: '形象工坊' }
 type Tone = 'ok' | 'warn' | 'bad' | 'off'
 
 /** Menu items made to stand out, with a word beside them. */
@@ -209,8 +214,8 @@ const FEATURED: Partial<Record<Section, string>> = { pixels: '做表情' }
 
 const GROUPS: Array<{ title?: string; items: Array<{ id: Section; label: string; icon: string }> }> = [
   { items: [{ id: 'home', label: '总览', icon: 'home' }] },
-  { title: '她', items: [{ id: 'persona', label: '人设', icon: 'persona' }, { id: 'voice', label: '声音', icon: 'voice' }, { id: 'memory', label: '记忆', icon: 'memory' }] },
-  { title: '外观', items: [{ id: 'look', label: '形象', icon: 'look' }, { id: 'stage', label: '编排', icon: 'stage' }, { id: 'library', label: '素材库', icon: 'library' }, { id: 'guide', label: '素材指南', icon: 'guide' }, { id: 'skin', label: '皮肤', icon: 'skin' }, { id: 'pixels', label: '像素动画', icon: 'pixel' }, { id: 'designs', label: '设计包', icon: 'copy' }, { id: 'workshop', label: '形象工坊', icon: 'workshop' }] },
+  { title: '她是谁', items: [{ id: 'persona', label: '人设', icon: 'persona' }, { id: 'voice', label: '声音', icon: 'voice' }, { id: 'memory', label: '记忆', icon: 'memory' }] },
+  { title: '她的样子', items: [{ id: 'map', label: '设计图', icon: 'stage' }, { id: 'skin', label: '皮肤', icon: 'skin' }, { id: 'pixels', label: '像素动画', icon: 'pixel' }, { id: 'designs', label: '设计包', icon: 'copy' }] },
   { title: '相处', items: [{ id: 'speak', label: '说话和聆听', icon: 'speak' }, { id: 'initiative', label: '主动说话', icon: 'initiative' }, { id: 'talk', label: '对话', icon: 'talk' }] },
   { title: '系统', items: [{ id: 'model', label: '模型', icon: 'model' }, { id: 'about', label: '关于', icon: 'about' }] },
 ]
@@ -220,6 +225,7 @@ const ABOUT: Record<Section, string> = {
   home: '',
   persona: '可以设好几个人物，想用哪个点哪个。下面是现在这位：叫什么、是谁、怎么说话、怎么称呼你。',
   voice: '她用哪个声音说话、说多快。',
+  map: '她在哪儿出现、什么时候是什么样子，都在这一张表里：一行一个地方，一列一个时刻。',
   memory: '她记得的关于你的事。聊天时她会自己记；这里可以确认、让她忘掉。',
   look: '她长什么样：选一个现成的形象，或者导入你自己做的。',
   stage: '什么时候显示什么：一行一类东西，一列一个场景。',
@@ -237,7 +243,7 @@ const ABOUT: Record<Section, string> = {
 }
 
 /** The pages that are one character's own (the others are shared by all of them). */
-const OWN = new Set<Section>(['voice', 'memory', 'look', 'stage', 'library', 'initiative', 'talk', 'model'])
+const OWN = new Set<Section>(['voice', 'memory', 'map', 'look', 'stage', 'library', 'initiative', 'talk', 'model'])
 
 /** "设置…" on the body's menu names one of the four old pages: where each lands now. */
 const FROM_MENU: Record<SettingsPage, Section> = { home: 'home', engine: 'model', her: 'persona', stage: 'stage' }
@@ -278,7 +284,7 @@ function Manage({ state, apply, onWizard }: { state: StateView; apply: Apply; on
     ...(here && pack === undefined ? { look: 'warn' as const } : {}),
     ...(state.voice.status === 'failed' ? { speak: 'warn' as const } : {}),
   }
-  const title = GROUPS.flatMap(g => g.items).find(i => i.id === section)!
+  const title = GROUPS.flatMap(g => g.items).find(i => i.id === section) ?? { id: section, label: UNDER_MAP_LABEL[section] ?? '她', icon: 'stage' }
 
   return (
     <div className="her-shell">
@@ -289,7 +295,7 @@ function Manage({ state, apply, onWizard }: { state: StateView; apply: Apply; on
             <div key={i} className="her-nav-group">
               {group.title !== undefined && <div className="her-nav-title">{group.title}</div>}
               {group.items.map(item => (
-                <button key={item.id} className={`her-nav-item${section === item.id ? ' on' : ''}${FEATURED[item.id] === undefined ? '' : ' feature'}`} aria-current={section === item.id ? 'page' : undefined} onClick={() => go(item.id)}>
+                <button key={item.id} className={`her-nav-item${section === item.id || (item.id === 'map' && UNDER_MAP.has(section)) ? ' on' : ''}${FEATURED[item.id] === undefined ? '' : ' feature'}`} aria-current={section === item.id ? 'page' : undefined} onClick={() => go(item.id)}>
                   <Icon name={item.icon} />
                   <span>{item.label}</span>
                   {FEATURED[item.id] !== undefined && <b className="her-nav-badge">{FEATURED[item.id]}</b>}
@@ -330,6 +336,14 @@ function Manage({ state, apply, onWizard }: { state: StateView; apply: Apply; on
           )}
           {section === 'memory' && <MemoryView state={state} apply={apply} />}
 
+          {section === 'map' && (
+            <>
+              <SheetCard state={state} onGo={target => { if (target !== 'places') go(target) }} />
+              <DesignMap state={state} apply={apply} go={go} />
+              <FollowAlong state={state} go={go} />
+            </>
+          )}
+          {UNDER_MAP.has(section) && <p className="her-faint"><button className="her-btn small" onClick={() => go('map')}>← 回到设计图</button> 这一页在「设计图」底下。</p>}
           {section === 'look' && (
             <>
               {state.stagePlaying && <Banner tone="ok" text="她现在按「编排」来。这里选的形象，在关掉编排以后才用。" action="去编排" onClick={() => go('stage')} />}
@@ -516,20 +530,16 @@ function Home({ state, apply, go }: { state: StateView; apply: Apply; go: (secti
   const focus = state.initiative.focus.on
   const listening = state.voice.status === 'ready' ? '能听' : state.voice.status === 'off' ? '不听' : state.voice.status === 'failed' ? '听出错了' : '准备中'
   const groups: Array<{ title: string; tiles: Tile[] }> = [
-    { title: '她', tiles: [
+    { title: '她是谁', tiles: [
       { icon: 'persona', label: '人设', value: `${c.name}，叫你「${c.callYou || '（没设）'}」${state.characters.length > 1 ? ` · 共 ${state.characters.length} 个人物` : ''}`, to: 'persona' },
       { icon: 'voice', label: '声音', value: `${voiceLabel(state, c.voice.id)} · ${SERVICE_SHORT[serviceOf(c.voice.id)]}${state.voice.speed !== 1 ? ` · ${state.voice.speed} 倍速` : ''}`, to: 'voice' },
       { icon: 'memory', label: '记忆', value: `记得 ${state.memory.facts.length} 件事、${state.memory.episodes.length} 个事件`, to: 'memory' },
     ] },
-    { title: '外观', tiles: [
-      { icon: 'look', label: '形象', value: !here ? '身体没连上' : pack?.name ?? '还没有', to: 'look' },
-      { icon: 'stage', label: '编排', value: state.stagePlaying ? '她按编排来' : '没开', to: 'stage', toggle: { on: state.stagePlaying, disabled: state.off, set: on => void herApi.stagePlay(on).then(() => apply(herApi.state())) } },
-      { icon: 'library', label: '素材库', value: `三视图${state.sheet === null ? '还没有' : '有'} · 小头像${body.web.avatar === undefined ? '还没有' : '有'}`, to: 'library' },
-      { icon: 'guide', label: '素材指南', value: '每样素材的尺寸和提示词', to: 'guide' },
+    { title: '她的样子', tiles: [
+      { icon: 'stage', label: '设计图', value: !here ? '身体没连上 · 一张表：地方 × 时刻' : '一张表：地方 × 时刻', to: 'map' },
       { icon: 'skin', label: '皮肤', value: state.skin ?? 'dsh 原样', to: 'skin' },
       { icon: 'pixel', label: '像素动画 · 做微信表情', value: pixelCount === undefined || pixelCount.own + pixelCount.drafts === 0 ? '照片、视频变像素表情' : `${pixelCount.own} 个自己做的${pixelCount.drafts > 0 ? ` · ${pixelCount.drafts} 个没做完` : ''}`, to: 'pixels', feature: true },
       { icon: 'copy', label: '设计包', value: '装别人的，导出你的', to: 'designs' },
-      { icon: 'workshop', label: '形象工坊', value: '从头做一个自己的形象', to: 'workshop' },
     ] },
     { title: '相处', tiles: [
       { icon: 'speak', label: '说话和聆听', value: `按住说话${state.places.holdKey ? '' : '（关）'} · ${listening}`, to: 'speak', toggle: { on: state.places.holdKey, disabled: state.off, set: on => void apply(herApi.places({ holdKey: on })) } },
@@ -559,7 +569,7 @@ function Home({ state, apply, go }: { state: StateView; apply: Apply; go: (secti
       )}
       <Showcase state={state} onGo={target => (target === 'places' ? document.querySelector('.her-places')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) : go(target))} />
       <PlacesRow state={state} apply={apply} />
-      <IntroAndBackground state={state} go={go} />
+      <DesignMap state={state} apply={apply} go={go} compact />
       <AllSettings groups={groups} go={go} foot={`记得 ${state.memory.facts.length} 件关于你的事、${state.memory.episodes.length} 个事件，写了 ${state.memory.diary.length} 天日记。点一格进那一页；带开关的可以直接在这里开关。`} />
       <div>
         <section className="her-card her-quick">

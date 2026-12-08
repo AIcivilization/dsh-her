@@ -35,9 +35,10 @@ export class Pixels {
   private readonly root: string
   private readonly bgFile: string
 
-  constructor(home: string) {
+  /** `background`: where the chat background's settings are kept (each character has her own, §5.6 of 设计图). */
+  constructor(home: string, background?: string) {
     this.root = join(home, 'pixels')
-    this.bgFile = join(home, 'pixel-background.json')
+    this.bgFile = background ?? join(home, 'pixel-background.json')
   }
 
   list(): PixelEntry[] {

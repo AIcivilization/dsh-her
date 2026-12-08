@@ -250,10 +250,32 @@ export function undoMove(home: string, who: { cids: string[]; active: string; na
     }
     rmSync(dir, { recursive: true, force: true })
   }
-  const active = join(charDir(home, who.active), 'intro.json')
-  if (existsSync(active)) copyFileSync(active, join(home, 'intro.json'))
+  for (const file of ['intro.json', 'pixel-background.json']) {
+    const active = join(charDir(home, who.active), file)
+    if (existsSync(active)) copyFileSync(active, join(home, file))
+  }
   writeState(home, { state: 'reverted', at: now, ...(moveState(home)?.backup === undefined ? {} : { backup: moveState(home)!.backup! }) })
   return back
+}
+
+/**
+ * A character's chat-background settings (设计图's 对话背景 row): her own
+ * file, begun from the shared one the first time; the shared one while the
+ * move is taken back.
+ */
+export function backgroundFileOf(home: string, cid: string): string {
+  const shared = join(home, 'pixel-background.json')
+  if (moveState(home)?.state === 'reverted') return shared
+  const own = join(charDir(home, cid), 'pixel-background.json')
+  if (!existsSync(own) && existsSync(shared)) {
+    try {
+      mkdirSync(charDir(home, cid), { recursive: true })
+      copyFileSync(shared, own)
+    } catch {
+      return shared
+    }
+  }
+  return own
 }
 
 /** A copy of a character's materials for another (hard links: no room taken), and her opening clip. */
@@ -267,6 +289,8 @@ export function copyMaterials(home: string, from: string, to: string): void {
     }
     if (existsSync(join(src, 'materials.json'))) copyFileSync(join(src, 'materials.json'), join(materialsDir(home, to), 'materials.json'))
   }
-  const intro = join(charDir(home, from), 'intro.json')
-  if (existsSync(intro)) copyFileSync(intro, join(charDir(home, to), 'intro.json'))
+  for (const file of ['intro.json', 'pixel-background.json']) {
+    const path = join(charDir(home, from), file)
+    if (existsSync(path)) copyFileSync(path, join(charDir(home, to), file))
+  }
 }

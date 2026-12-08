@@ -44,10 +44,11 @@ import { PROTOCOL_VERSION, SETTINGS_PAGES, type BodyMessage, type BrainMessage, 
 import { saveClipUses } from '../pack/load.ts'
 import { listPacks, loadSettings } from '../pack/settings.ts'
 import { listLooks } from '../pack/looks.ts'
-import { emptyStage, missingMaterials, parseStage, Picker, renameMaterial, resolveStage, stageFromLook, stageFromPack, type Scene, type When } from '../pack/stage.ts'
-import { compileStage, readPlay, removeStageLook, STAGE_LOOK, STAGE_LOOK_ID, writePlay } from './stage-play.ts'
+import { dayOf as stageDay, emptyStage, missingMaterials, parseStage, Picker, renameMaterial, resolveStage, stageFromLook, stageFromPack, type Scene, type When } from '../pack/stage.ts'
+import { inQuietHours } from '../core/initiative.ts'
+import { compileStage, quietAsHours, readPlay, removeStageLook, STAGE_LOOK, STAGE_LOOK_ID, writePlay } from './stage-play.ts'
 import type { LibraryRow } from './library.ts'
-import { copyMaterials, materialsLibrary, moveLibrary, moveState, introFileOf, undoMove } from './materials-move.ts'
+import { backgroundFileOf, copyMaterials, materialsLibrary, moveLibrary, moveState, introFileOf, undoMove } from './materials-move.ts'
 import { safeSkinCss, Skins } from './skins.ts'
 import { makeZip } from '../core/zip.ts'
 import { SKIN_TEMPLATE, SKIN_TEMPLATE_SVG, skinReadme } from '../core/skin-guide.ts'
@@ -942,6 +943,7 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
     switch (message.t) {
       case 'presence':
         if (message.state === 'active' || message.state === 'idle' || message.state === 'away') initiative.report(source, message.state)
+        if (message.state === 'active' && moments.user === 'idle') moments.backAt = Date.now()
         if (message.state === 'active' || message.state === 'idle' || message.state === 'away') moments.user = message.state === 'active' ? 'active' : 'idle'
         break
       case 'user.speechStart':
@@ -1138,8 +1140,30 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
     return { ...(stage === undefined ? {} : { stage }), problems, library: materials, missing, packs: packs.filter(p => !p.id.startsWith(`${STAGE_LOOK}-`)), versions: stages.versions(), playing: readPlay(dir).on, playNotes }
   }
   const skins = new Skins(paths.root)
+  /**
+   * 皮肤跟着人物走 (docs/设计图与整体整理.md §6): her skin is the 皮肤 cell of
+   * her 设计图's 平时 ('none': dsh as it is). Chosen in 皮肤, it is written
+   * there; when she starts, it is worn — or, the first time, the one worn
+   * now is written there, so each keeps what she had.
+   */
+  const wearOwnSkin = (id: string | null) => {
+    const { stage } = stages.load()
+    if (stage === undefined) return
+    const base = stage.scenes[0]!
+    const mark = id ?? 'none'
+    if (base.cells.skin?.use[0] === mark) return
+    base.cells.skin = { use: [mark] }
+    if (!stage.rows.includes('skin')) stage.rows = ['skin', ...stage.rows]
+    stages.save(stage)
+  }
+  if (stages.exists) {
+    const own = stages.load().stage?.scenes[0]?.cells.skin?.use[0]
+    if (own === undefined) wearOwnSkin(skins.current() ?? null)
+    else if (own === 'none' ? skins.current() !== undefined : skins.get(own) !== undefined && skins.current() !== own) skins.use(own === 'none' ? undefined : own)
+  }
   /** 像素动画 (docs/像素动画设计.md): shared, like skins. */
-  const pixels = new Pixels(paths.root)
+  // The 像素动画 are everyone's; which one is behind dsh's chat is hers (设计图 §5.6).
+  const pixels = new Pixels(paths.root, backgroundFileOf(paths.root, cid))
   /** 像素工坊's drafts (docs/像素工坊设计.md). */
   const drafts = new PixelDrafts(paths.root)
   /** Voices and listening from outside services; their keys in the keychain (or secrets.json). */
@@ -1240,6 +1264,8 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
     refreshBodyPack()
   }
   /** Put the stage on her (when she plays it): its look is written again and shown. */
+  /** The day the look was made for: 星期 and 日期 are settled when it is made, so it is made again each day. */
+  let compiledFor = ''
   const applyStage = () => {
     if (!readPlay(dir).on) return
     const { stage, problems } = stages.load()
@@ -1247,7 +1273,10 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
       playNotes = problems
       return
     }
-    const { look, notes } = compileStage(stage, paths.root, paths.packs, library, listPacks(paths.packs).map(p => p.packId))
+    const now = new Date()
+    const quiet = initiative.current
+    const { look, notes } = compileStage(stage, paths.root, paths.packs, library, listPacks(paths.packs).map(p => p.packId), { ...stageDay(now), quiet: quietAsHours(quiet.quietFrom, quiet.quietTo) })
+    compiledFor = stageDay(now).date
     playNotes = notes
     if (look !== undefined) showChoice(STAGE_LOOK_ID)
     log({ event: 'stage', action: 'play', notes: notes.length })
@@ -1287,6 +1316,7 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
   /** "隔一会儿随机": every minute, a random scene whose time has come comes up. */
   const stageTick = () => {
     if (!readPlay(dir).on || herOff) return
+    if (compiledFor !== '' && compiledFor !== stageDay(new Date()).date) applyStage()
     const { stage } = stages.load()
     if (stage === undefined) return
     const now = Date.now()
@@ -1306,7 +1336,9 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
     }
   }
   /** What is going on, for the avatar row: speaking, touched, at the computer. */
-  const moments: { youAt?: number; touch?: { part: 'head' | 'body'; kind: 'tap' | 'long'; at: number }; user?: 'active' | 'idle' } = {}
+  const moments: { youAt?: number; touch?: { part: 'head' | 'body'; kind: 'tap' | 'long'; at: number }; user?: 'active' | 'idle'; backAt?: number } = {}
+  /** She has just come out (设计图's 打招呼): the first seconds after the brain starts for her. */
+  const startedAt = Date.now()
   const avatarPicker = new Picker()
   let avatarShown: { key: string; name: string; until: number } | undefined
   /** Her small picture from the avatar row of the stage, when she plays it and it has one now. */
@@ -1317,6 +1349,10 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
     const now = Date.now()
     const got = resolveStage(stage, {
       hour: new Date(now).getHours(),
+      ...stageDay(new Date(now)),
+      quiet: inQuietHours(initiative.current, new Date(now)),
+      back: moments.backAt !== undefined && now - moments.backAt < 6000,
+      opening: now - startedAt < 8000,
       herSpeaking: now < speakingUntil,
       thinking: awaitingReply,
       youSpeaking: moments.youAt !== undefined && now - moments.youAt < 4000,
@@ -1491,7 +1527,11 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
       talk = { ...talk, split: cleanSplit({ ...talk.split, ...change }) }
       saveTalk()
     },
-    initiativeSet: change => initiative.setSettings(change),
+    initiativeSet: change => {
+      initiative.setSettings(change)
+      // 夜里 follows the quiet hours.
+      if (change.quietFrom !== undefined || change.quietTo !== undefined) applyStage()
+    },
     initiativeFocus: choice => initiative.setFocus(choice),
     setOff: off => setHerOff(off),
     stageGet: () => stageView(),
@@ -1528,6 +1568,7 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
     skinsGet: () => skinView(),
     skinsUse: id => {
       skins.use(id)
+      wearOwnSkin(id === null || id === undefined ? null : id)
       log({ event: 'skin', id: id ?? null })
       return skinView()
     },

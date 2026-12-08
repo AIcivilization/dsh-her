@@ -34,7 +34,7 @@ async function copyText(text: string): Promise<boolean> {
   return ok
 }
 
-function CopyButton({ text, label = '复制提示词', primary = true }: { text: string; label?: string; primary?: boolean }) {
+export function CopyButton({ text, label = '复制提示词', primary = true }: { text: string; label?: string; primary?: boolean }) {
   const [done, setDone] = useState<'ok' | 'no'>()
   useEffect(() => {
     if (done === undefined) return
@@ -51,12 +51,25 @@ function CopyButton({ text, label = '复制提示词', primary = true }: { text:
 /** The character's description, per character and template (each template's is kept apart). */
 const whoKey = (cid: string, style: GuideStyle) => `dsh-her.guide.who.${cid}${style === 'anime' ? '' : `.${style}`}`
 const STYLE_KEY = 'dsh-her.guide.style'
-const readWho = (cid: string, style: GuideStyle) => {
+export const readWho = (cid: string, style: GuideStyle) => {
   try {
     return localStorage.getItem(whoKey(cid, style)) ?? DEFAULT_WHO[style]
   } catch {
     return DEFAULT_WHO[style]
   }
+}
+
+/** What 素材指南 is set to for a character (the template, her description, the purpose line), for a prompt elsewhere. */
+export function guideSettings(cid: string): { style: GuideStyle; who: string; purpose: boolean } {
+  let style: GuideStyle = 'anime', purpose = true
+  try {
+    const kept = localStorage.getItem(STYLE_KEY)
+    style = GUIDE_STYLES.find(st => st === kept) ?? 'anime'
+    purpose = localStorage.getItem('dsh-her.guide.purpose') !== 'off'
+  } catch {
+    // the defaults
+  }
+  return { style, who: readWho(cid, style), purpose }
 }
 
 export function MaterialGuide({ cid, onLibrary, onSkin, onPixels }: { cid: string; onLibrary: () => void; onSkin: () => void; onPixels?: () => void }) {

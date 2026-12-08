@@ -163,6 +163,11 @@ export class Initiative {
     return focusOn(this.record, Date.now())
   }
 
+  /** The settings now (quiet hours are 设计图's 夜里 too). */
+  get current(): InitiativeSettings {
+    return this.settingsNow
+  }
+
   setSettings(change: Partial<InitiativeSettings>): void {
     this.settingsNow = cleanSettings({ ...this.settingsNow, ...change })
     this.save()

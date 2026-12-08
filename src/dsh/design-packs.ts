@@ -211,6 +211,16 @@ export class DesignPacks {
     if (choice.skin && plan.skinFiles.length > 0) {
       const { id, skipped } = skins.importFiles(plan.skinFiles, [m.id, m.name])
       record.skinId = id
+      // The new character's skin is this one (皮肤跟着人物走).
+      if (record.cid !== undefined) {
+        const store = new StageStore(join(this.deps.charactersDir, record.cid))
+        const own = store.load().stage
+        if (own !== undefined) {
+          own.scenes[0]!.cells.skin = { use: [id] }
+          if (!own.rows.includes('skin')) own.rows = ['skin', ...own.rows]
+          store.save(own)
+        }
+      }
       if (skipped.length > 0) notes.push(`皮肤里没收的文件：${skipped.join('、')}`)
       if (choice.wearSkin) skins.use(id)
     }

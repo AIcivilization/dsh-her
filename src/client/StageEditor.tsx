@@ -22,8 +22,9 @@ const LIB_LABEL: Record<LibRow, string> = { avatar: '头像', desktop: '桌面',
 const WHEN_LABEL: Record<WhenKind, string> = {
   'her-speaking': '她开口', 'you-speaking': '你在说', thinking: '她在想', touched: '被碰', back: '你回来了', opening: '她先开口时',
   active: '你在用电脑', idle: '你很久没动', hours: '时间段', 'quiet-hours': '安静时段', random: '隔一会儿随机',
-  'she-chooses': '她自己选', 'you-ask': '你说了', all: '同时满足',
+  'she-chooses': '她自己选', 'you-ask': '你说了', days: '星期几', dates: '日期', all: '同时满足',
 }
+const WEEK = ['日', '一', '二', '三', '四', '五', '六']
 const ADDABLE: WhenKind[] = ['her-speaking', 'you-speaking', 'thinking', 'touched', 'back', 'opening', 'active', 'idle', 'hours', 'quiet-hours', 'random', 'she-chooses', 'you-ask']
 
 export function whenText(when: When): string {
@@ -31,6 +32,8 @@ export function whenText(when: When): string {
     case 'touched': return `被碰${when.part === 'head' ? '头' : when.part === 'body' ? '身体' : ''}${when.kind === 'long' ? '（按住）' : ''}`
     case 'hours': return `${when.hours.replace(/\s/g, '').replace('-', '–')} 点`
     case 'random': return `每 ${when.everyMinutes[0]}–${when.everyMinutes[1]} 分钟随机`
+    case 'days': return `星期${when.days.map(d => WEEK[d]).join('、')}`
+    case 'dates': return `${when.from.replace('-', '月')}日到${when.to.replace('-', '月')}日`
     case 'all': return when.of.map(whenText).join(' 并且 ')
     default: return WHEN_LABEL[when.on]
   }
