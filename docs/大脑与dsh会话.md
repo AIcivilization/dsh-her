@@ -1,13 +1,13 @@
 # dsh-her 大脑与 dsh 会话（方案 a 落地设计，草案）
 
-> 已定：每个角色在 dsh 里有一个专属的长期会话。本文说明怎么用 dsh 0.2 的接口实现它。
-> 接口依据：dsh `0.2.0-rc.2` 的类型定义，以及 dsh-vael（灵魂引擎）里已经跑通的 `SelfSession` 做法。
+> 已定：每个角色在 dsh 里有一个专属的长期会话。本文最初按 dsh `0.2.0-rc.2` 的接口设计；当前支持范围见 `package.json`（dsh 0.2.x–0.3.x）。
+> 0.3.0-rc.1 中仍使用本文涉及的 `agents.create` / `agents.resume`、`agent/assistant-stream` 和 `connection.fetch.register` 接口。
 
 ---
 
-## 1. 结论：dsh 0.2 需要的接口都有
+## 1. 结论：dsh 0.2–0.3 需要的接口都有
 
-| 需要 | dsh 0.2 提供的接口 | 参考 |
+| 需要 | dsh 0.2–0.3 提供的接口 | 参考 |
 |---|---|---|
 | 创建或恢复她的专属会话 | `agents.create({ sessionId, setup })` / `agents.resume({ resumeSessionId, setup })` | dsh-vael 已跑通 |
 | 只在她的会话里替换系统提示词 | `setup` 里调用 `agentCtx.systemPrompt.section({ complete: true })` + `suppressRuntimeContext()` | dsh-vael |

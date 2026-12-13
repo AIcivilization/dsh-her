@@ -33,6 +33,8 @@
 
 在 dsh 的插件页搜 `dsh-her` 安装，再点 dsh 左侧的"她"，跟着向导走几步。
 
+当前支持 dsh 0.2.x 和 0.3.x（截至 [0.3.0-rc.1](https://github.com/DeepSeek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1)）。使用 dsh 命令行版时，0.2.3-alpha.2 及之后的版本需要 Node.js 24.22.3（24.x 系列）或 26.13.1 及以上；dsh 桌面版使用自带运行时。
+
 - **dsh 版**：她住在 dsh 网页里。
 - **dsh + 桌面版**（Mac、Windows 上默认）：再加一个桌面程序，她能浮在桌面上、住进壁纸里。dsh 启动后自己下载安装，Mac 约 150 MB，Windows 约 210 MB。只想要 dsh 版，在「她」页面点"只要 dsh 版"。
 
