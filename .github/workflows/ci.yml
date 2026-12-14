@@ -100,7 +100,8 @@ jobs:
           curl -fsSL -o "$name.zip" "$base/$name.zip"
           curl -fsSL -o checksums.sha256 "$base/checksums.sha256"
           grep " $name.zip\$" checksums.sha256 | sha256sum -c -
-          unzip -q -j "$name.zip" "$name/bin/ffmpeg.exe" -d ffmpeg
+          mkdir -p ffmpeg
+          "$SYSTEMROOT/System32/tar.exe" -xf "$name.zip" --strip-components=2 -C ffmpeg "$name/bin/ffmpeg.exe"
           ./ffmpeg/ffmpeg.exe -hide_banner -version | head -1
       - name: package
         shell: bash
