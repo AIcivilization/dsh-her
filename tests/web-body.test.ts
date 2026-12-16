@@ -250,10 +250,12 @@ test('a background needs a scene, and the choice survives the other settings', (
     }
     const web = new WebBody(home)
 
-    // Only a desk pet: the background is not on offer, and asking for it changes nothing.
+    // A missing wallpaper never substitutes the desk pet for a requested chat scene.
     look([{ id: 'desk', name: '桌宠', pack: 'p-desk' }])
-    web.setPlace({ place: 'background' })
-    assert.deepEqual(web.place(), { place: 'pet', scope: 'page', canBackground: false })
+    assert.equal(web.place().place, 'pet', 'a bare web install can still use the pet')
+    web.setChatBackground(true)
+    assert.deepEqual(web.place(), { place: 'background', scope: 'chat', canBackground: false })
+    assert.equal(web.shownPackId(), undefined)
 
     // With a scene it is, the mode stays what it was, and the scope is remembered.
     look([{ id: 'beach', name: '海边', pack: 'p-beach' }])
@@ -263,6 +265,19 @@ test('a background needs a scene, and the choice survives the other settings', (
     assert.equal(web.mode, 'on')
     web.setPlace({ place: 'pet' })
     assert.equal(web.place().place, 'pet')
+    assert.equal(web.place().scope, 'chat')
+    assert.equal(web.shownPackId(), 'p-desk')
+    web.setPlace({ scope: 'page' })
+    web.setVeil({ dim: 75, blur: 4 })
+    web.setChatBackground(true)
+    assert.equal(web.config(false).mode, 'wallpaper')
+    assert.equal(web.shownPackId(), 'p-beach')
+    assert.deepEqual(new WebBody(home).place(), { place: 'background', scope: 'chat', canBackground: true })
+    assert.deepEqual(web.veil(), { dim: 75, blur: 4 })
+    web.setChatBackground(false)
+    assert.equal(web.mode, 'off')
+    writeFileSync(join(home, 'web-body.json'), '{"mode":"on"}')
+    assert.equal(web.shownPackId(), 'p-beach', 'legacy overview mode without an explicit placement')
     assert.equal(web.place().scope, 'chat')
   } finally {
     rmSync(home, { recursive: true, force: true })

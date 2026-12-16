@@ -4,14 +4,18 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { freeName, parseDesignManifest, planDesign, versionAtLeast } from '../src/core/design-pack.ts'
+import { designPrompts, MAX_PROMPT_CHARS, promptsForMaterial, readmePrompts } from '../src/core/design-prompts.ts'
 import { makeZip, readZip } from '../src/core/zip.ts'
 import { loadCharacter, saveCharacter, type Character } from '../src/core/character.ts'
 import { Characters } from '../src/dsh/characters.ts'
 import { DesignPacks } from '../src/dsh/design-packs.ts'
 import { Library } from '../src/dsh/library.ts'
 import { Skins } from '../src/dsh/skins.ts'
+import { Pixels } from '../src/dsh/pixels.ts'
+import { backgroundFileOf } from '../src/dsh/materials-move.ts'
+import { BUILTIN_PIXELS } from '../src/core/pixel-builtins.ts'
 import { StageStore } from '../src/dsh/stage-store.ts'
-import { readPlay } from '../src/dsh/stage-play.ts'
+import { readPlay, writePlay } from '../src/dsh/stage-play.ts'
 
 const bytes = (text: string) => new TextEncoder().encode(text)
 const her: Character = { name: '小禾', persona: '你是小禾。', callYou: '你', pronoun: '他', voice: { id: 'zh-CN-XiaoxiaoNeural', speed: 1 }, onboarded: true }
@@ -39,15 +43,152 @@ function engine() {
   saveCharacter(join(charactersDir, 'sample'), her)
   const people = new Characters(home, charactersDir, { cid: 'sample', name: '小禾' })
   const library = new Library(home)
+  const libraryOf = (cid: string) => cid === 'sample' ? library : Library.at(join(charactersDir, cid, 'materials'))
   const skins = new Skins(home)
+  const pixels = new Pixels(home, backgroundFileOf(home, 'sample'))
   let intro: { source?: string; when: 'every' | 'daily' } = { when: 'daily' }
   const designs = new DesignPacks({
-    home, charactersDir, version: '0.9.0', library, libraryOf: cid => Library.at(join(charactersDir, cid, 'materials')), skins, people,
-    current: () => ({ cid: 'sample', dir: join(charactersDir, 'sample'), character: loadCharacter(join(charactersDir, 'sample'), her) }),
+    home, charactersDir, version: '0.9.0', get library() { return libraryOf(people.active()) }, libraryOf, skins, people, pixels,
+    current: () => {
+      const cid = people.active()
+      const dir = join(charactersDir, cid)
+      return { cid, dir, character: loadCharacter(dir, her) }
+    },
     intro: () => intro, setIntro: (source, when) => { intro = { source, when } }, examine: () => {},
   })
-  return { home, charactersDir, people, library, skins, designs, intro: () => intro }
+  return { home, charactersDir, people, library, skins, pixels, designs, intro: () => intro }
 }
+
+const allParts = { character: true, switchTo: false, skin: true, wearSkin: false, intro: true, setIntro: false, materials: true }
+
+test('selecting an installed pack reuses its character, stage, skin and intro, keeping earlier installations', () => {
+  const e = engine()
+  const record = e.designs.apply(e.designs.preview(pack()).token, allParts).record
+  const dir = join(e.charactersDir, record.cid!)
+  const store = new StageStore(dir)
+  writePlay(dir, { on: false, before: 'look:old' })
+  store.setSkin(undefined)
+  assert.equal(e.designs.list().active, null)
+  assert.equal(existsSync(join(dir, 'intro.json')), false)
+  assert.equal(e.designs.use(record.key).cid, record.cid)
+  assert.deepEqual(readPlay(dir), { on: true, before: 'look:old' })
+  assert.equal(store.load().stage?.scenes[0]?.cells.skin?.use[0], record.skinId)
+  assert.equal(JSON.parse(readFileSync(join(dir, 'intro.json'), 'utf8')).source, '出场')
+  assert.equal(e.intro().source, undefined)
+  assert.equal(e.skins.current(), undefined, 'the other character still wears her own skin')
+  e.people.use(record.cid!)
+  assert.equal(e.designs.list().active, record.key)
+  e.designs.use(record.key)
+  assert.equal(e.intro().source, '出场')
+  assert.equal(e.people.list().length, 2)
+  e.people.use('sample')
+  e.people.remove(record.cid!)
+  assert.throws(() => e.designs.use(record.key), /人物已移走/)
+  assert.equal(e.designs.list().active, null)
+})
+
+test('an older installation can be selected, given prompts and retired without deleting its assets', () => {
+  const e = engine()
+  const { key, intro, ...legacy } = e.designs.apply(e.designs.preview(pack()).token, allParts).record
+  assert.ok(intro, 'the old format omitted the installed opening clip')
+  writeFileSync(join(e.home, 'designs.json'), JSON.stringify([legacy]))
+  e.people.use(legacy.cid!)
+  const existing = e.designs.list().installed[0]!
+  assert.equal(e.designs.list().active, existing.key)
+  assert.notEqual(existing.key, key)
+  e.designs.use(existing.key)
+  assert.equal(e.skins.current(), legacy.skinId)
+  assert.equal(e.intro().source, undefined)
+  e.designs.savePrompts(existing.key, '## 窗边\n安静的窗边')
+  assert.equal(e.designs.list().prompts, '## 窗边\n安静的窗边')
+  assert.throws(() => e.designs.savePrompts('../invalid', ''), /不在列表/)
+  assert.throws(() => e.designs.savePrompts(existing.key, 'a'.repeat(MAX_PROMPT_CHARS + 1)), /太长/)
+  e.designs.remove(existing.key)
+  assert.equal(e.designs.list().active, null)
+  assert.equal(e.designs.list().prompts, '')
+  assert.equal(e.designs.installed().length, 0)
+  assert.equal(e.people.active(), legacy.cid)
+  assert.equal(e.skins.current(), legacy.skinId)
+  assert.ok(existsSync(join(e.charactersDir, legacy.cid!, 'materials', 'desktop', '窗边.mp4')))
+  assert.throws(() => e.designs.use(existing.key), /不在列表/)
+})
+
+test('the README prompt chapters keep original and translated material prompts apart from instructions', () => {
+  const readme = [
+    '# 示例', '## 安装', '选择文件', '## 人设提示词', '你是小禾。', '## 声音', '轻声',
+    '## 中文制作提示词', '先用参考图', '### 01　窗边 · 备选', '使用参考 立绘', '~~~text', '窗外有海', '# 这是原文', '~~~',
+    '## 实际原画生成记录', '### 02 窗边', '```text', 'A window by the sea', '```', '## 许可', '保留署名',
+  ].join('\r\n')
+  const prompts = readmePrompts(readme)
+  assert.doesNotMatch(prompts, /选择文件|轻声|保留署名/)
+  const entries = designPrompts(prompts)
+  assert.equal(entries.length, 3)
+  assert.deepEqual(promptsForMaterial(entries, '窗边').map(p => p.text), ['窗外有海\n# 这是原文', 'A window by the sea'])
+  assert.equal(promptsForMaterial(entries, '窗').length, 0)
+  const numbered = designPrompts('## 01 窗边·夜\n~~~text\n星空\n~~~~\n备注\n~~~\n灯光\n~~~')
+  assert.equal(promptsForMaterial(numbered, '窗边·夜')[0]?.text, '星空\n\n灯光')
+  assert.equal(readmePrompts('# 说明\n普通的安装说明'), '')
+  assert.equal(planDesign(readZip(pack([{ name: 'sakura-sugar/README.md', data: bytes(readme) }]))).plan?.prompts, prompts)
+})
+
+test('same-id installations have separate prompt sheets, with optional export and a reversible removal', t => {
+  const e = engine()
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const zip = pack([
+    { name: 'sakura-sugar/prompts.md', data: bytes('## 窗边\n使用这条') },
+    { name: 'sakura-sugar/README.md', data: bytes('## 提示词\n旧的') },
+  ])
+  const preview = e.designs.preview(zip)
+  assert.equal(preview.prompts, '## 窗边\n使用这条')
+  const a = e.designs.apply(preview.token, allParts).record
+  const b = e.designs.apply(e.designs.preview(zip).token, allParts).record
+  assert.notEqual(a.key, b.key)
+  assert.notEqual(a.cid, b.cid)
+  e.people.use(a.cid!)
+  e.designs.savePrompts(a.key, '我的新提示词')
+  const options = { id: 'my-pack', name: '新包', author: '我', version: '1', license: '个人使用' }
+  const original = e.designs.export({ ...options, parts: new Set(['character']) })
+  assert.equal(planDesign(readZip(original.zip)).plan?.prompts, undefined)
+  const shared = e.designs.export({ ...options, parts: new Set(['character', 'prompts']) })
+  assert.equal(planDesign(readZip(shared.zip)).plan?.prompts, '我的新提示词')
+  e.people.use(b.cid!)
+  assert.equal(e.designs.list().active, b.key)
+  assert.equal(e.designs.list().prompts, preview.prompts)
+  e.designs.remove(a.key)
+  assert.equal(e.designs.list().active, b.key)
+  assert.equal(JSON.parse(readFileSync(join(e.home, 'designs', '.removed', a.key + '.json'), 'utf8')).prompts, '我的新提示词')
+})
+
+test('skin and intro packs apply without creating another person or retaining an empty choice', () => {
+  const e = engine()
+  const choice = { ...allParts, character: false }
+  const r = e.designs.apply(e.designs.preview(pack()).token, choice).record
+  assert.equal(e.designs.list().active, null)
+  e.designs.use(r.key)
+  assert.equal(e.designs.list().active, r.key)
+  assert.equal(e.skins.current(), r.skinId)
+  assert.equal(e.intro().source, '出场')
+  assert.equal(e.people.list().length, 1)
+  assert.throws(() => e.designs.apply(e.designs.preview(pack()).token, { ...choice, skin: false, intro: false }), /没有可安装/)
+  assert.equal(e.designs.list().installed.length, 1)
+})
+
+test('a design installs the chat background for its own character and leaves the current one alone', () => {
+  const e = engine()
+  const before = e.pixels.setBackground({ on: true, id: 'builtin:tail', opacity: 0.3 })
+  const preview = e.designs.preview(makeZip([
+    { name: 'design.json', data: bytes(JSON.stringify({ ...manifest, stage: undefined, skin: undefined, intro: undefined,
+      character: { ...manifest.character, sheet: undefined }, background: { pixel: 'waves.js', opacity: 0.12 } })) },
+    { name: 'pixels/waves.js', data: bytes(BUILTIN_PIXELS[0]!.code) },
+  ]))
+  const { record, notes } = e.designs.apply(preview.token, { character: true, switchTo: false, skin: false, wearSkin: false,
+    intro: false, setIntro: false, materials: true, pixels: true, pixelBackground: true })
+  assert.deepEqual(notes, [])
+  assert.deepEqual(e.pixels.background(), before)
+  const own = new Pixels(e.home, backgroundFileOf(e.home, record.cid!)).background()
+  assert.ok(own.on && own.id.startsWith('waves') && own.opacity === 0.12)
+})
 
 test('design.json: what must be there is asked for, what is wrong is said', () => {
   assert.ok(parseDesignManifest(manifest).manifest !== undefined)

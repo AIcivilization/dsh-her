@@ -164,7 +164,7 @@ export function skinCss(skin: Skin, file: (name: string) => string, extra = ''):
     // Dark mode: its own picture or veil, and the skin's dark page colour under it.
     if (bg.dark !== undefined || base !== undefined) out.push(`body[data-ds-dark-theme]{${layer(bg.dark?.file ?? bg.file, bg.dark?.dim ?? bg.dim ?? 0.35, base?.dark)}}`)
     // The page's own layers let the picture through.
-    out.push('body{--dsw-alias-bg-base:transparent!important}')
+    out.push(`body{--her-chat-base:${base?.light ?? '#fff'};--dsw-alias-bg-base:transparent!important}body[data-ds-dark-theme]{--her-chat-base:${base?.dark ?? '#181818'}}`)
   }
   if (skin.font?.file !== undefined) {
     out.push(`@font-face{font-family:"dsh-her-skin";src:url("${file(skin.font.file)}");font-display:swap}`)

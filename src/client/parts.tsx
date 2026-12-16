@@ -770,7 +770,7 @@ export function WebModePicker({ state, apply }: { state: StateView; apply: Apply
   // With no desktop body in reach, "auto" and "always" are the same thing.
   const offered = desktopOffered(state.body)
   const current = !offered && state.body.web.mode === 'on' ? 'auto' : state.body.web.mode
-  const modes = offered ? WEB_MODES : WEB_MODES.filter(([mode]) => mode !== 'on').map(([mode, title, desc]): typeof WEB_MODES[number] => (mode === 'auto' ? [mode, '住在网页里', '在 dsh 的每个页面上，能拖动'] : [mode, title, '这个网页里不显示她，打字和说话都用不了']))
+  const modes = offered ? WEB_MODES : WEB_MODES.filter(([mode]) => mode !== 'on').map(([mode, title, desc]): typeof WEB_MODES[number] => (mode === 'auto' ? [mode, '住在网页里', '有壁纸场景时，默认显示在 dsh 对话后面'] : [mode, title, '这个网页里不显示她，打字和说话都用不了']))
   return (
     <div>
       <label className="her-label">dsh 网页里的她</label>

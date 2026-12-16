@@ -3,6 +3,22 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { adapt, DEFAULT_WHO, fillPrompt, GUIDE, GUIDE_GROUPS, GUIDE_STYLES, guideMarkdown, MUST, promptFor, WHO } from '../src/core/material-guide.ts'
 import { cleanVeil, DEFAULT_VEIL } from '../src/dsh/web-body.ts'
+import { guideFor } from '../src/pack/design-map.ts'
+
+test('real whale keeps an idle anchor and has separate away actions for both figures', () => {
+  const copy = (id: string, who = DEFAULT_WHO.real) => promptFor(GUIDE.find(i => i.id === id)!, who, false, 'real')
+  assert.match(copy('avatar-still'), /双手自然下垂，闭口浅笑/)
+  assert.match(copy('avatar-hello'), /双腕相触/)
+  assert.match(copy('base-faces'), /不补画到其他位置/)
+  assert.match(copy('desktop-night'), /右侧托腮坐姿/)
+  assert.match(copy('desktop-play'), /海边书店/)
+  assert.match(copy('pet-move'), /辫尾的珍珠/)
+  assert.match(copy('pet-sleep'), /抱膝坐睡/)
+  assert.match(copy(guideFor('avatar', 'm-away')[0]!), /气泡/)
+  assert.match(copy(guideFor('pet', 'm-away')[0]!), /书签/)
+  assert.doesNotMatch(copy('avatar-hello', '银发的狐狸少女'), /鲸尾|鲸标|贝壳腰扣/)
+  assert.doesNotMatch(copy('skin-bg'), /鲸标|贝壳腰扣/)
+})
 
 test('the document in docs/ is the one the guide writes (run scripts/make-material-doc.mjs after changing the guide)', () => {
   // A Windows checkout may have turned the line ends into CRLF.

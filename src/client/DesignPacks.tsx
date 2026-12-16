@@ -7,7 +7,10 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { herApi, type DesignChoice, type DesignPreview, type DesignsList, type StateView } from './api.ts'
+import { herApi, type DesignChoice, type DesignPreview, type DesignsList, type InstalledDesign, type StateView } from './api.ts'
+import { changingCharacter } from './Characters.tsx'
+import { PackPrompts } from './PackPrompts.tsx'
+import type { Section } from './settings-nav.ts'
 import { uploadFile, type UploadProgress } from './upload.ts'
 import type { Apply } from './parts.tsx'
 
@@ -16,8 +19,33 @@ const LICENSES = ['仅个人使用，不许转发', 'CC BY 4.0', 'CC BY-SA 4.0',
 const ROW_LABEL: Record<string, string> = { avatar: '头像', desktop: '桌面', pet: '宠物', intro: '开机动画', sheet: '三视图' }
 const mb = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`)
 
-export function DesignPacks({ state, apply }: { state: StateView; apply: Apply }) {
+/** Shared by the current pack picker and the material prompts in the design map. */
+export function useDesigns(section: Section) {
   const [list, setList] = useState<DesignsList>()
+  const [error, setError] = useState<string>()
+  const [revision, setRevision] = useState(0)
+  const serial = useRef(0)
+  const load = useCallback(async (applied = false) => {
+    const id = ++serial.current
+    const result = await herApi.designsList()
+    if (id !== serial.current) return
+    setError(result.ok ? undefined : result.message)
+    if (result.ok) setList(result)
+    if (applied) setRevision(n => n + 1)
+  }, [])
+  useEffect(() => {
+    if (section === 'home' || section === 'designs' || section === 'map') void load()
+  }, [section, load])
+  const current = list?.installed.find(d => d.key === list.active)
+  return { list, current, load, error, revision }
+}
+
+export type DesignLibrary = ReturnType<typeof useDesigns>
+
+export function DesignPacks({ state, apply, designs, go, compact = false }: {
+  state: StateView; apply: Apply; designs: DesignLibrary; go: (to: Section) => void; compact?: boolean
+}) {
+  const { list, current, load, error } = designs
   const [preview, setPreview] = useState<DesignPreview>()
   const [choice, setChoice] = useState<DesignChoice>({ character: true, switchTo: true, skin: true, wearSkin: false, intro: true, setIntro: true, materials: true, pixels: true, pixelBackground: false })
   const [read, setRead] = useState(false)
@@ -26,11 +54,42 @@ export function DesignPacks({ state, apply }: { state: StateView; apply: Apply }
   const [note, setNote] = useState<{ kind: 'ok' | 'error'; text: string }>()
   const file = useRef<HTMLInputElement>(null)
 
-  const load = useCallback(async () => {
-    const result = await herApi.designsList()
-    if (result.ok) setList(result)
-  }, [])
-  useEffect(() => { void load() }, [load, state.cid])
+  const refresh = async (record: InstalledDesign, switching: boolean) => {
+    if (switching && record.cid && record.cid !== state.cid) {
+      changingCharacter(record.cid, record.character ?? record.name)
+      return
+    }
+    await Promise.all([load(true), apply(herApi.state())])
+    window.__herFloat?.refresh()
+  }
+  const usePack = async (pack: InstalledDesign) => {
+    setBusy(true)
+    setNote(undefined)
+    const result = await herApi.designUse(pack.key)
+    if (result.ok) {
+      await refresh(result.record, true)
+      const linked = pack.cid || pack.skinId || pack.intro || pack.background
+      setNote({ kind: 'ok', text: linked ? `已选择「${pack.name}」` : '这个包仅提供素材或像素动画，可以在设计图里选用。' })
+    } else setNote({ kind: 'error', text: result.message })
+    setBusy(false)
+  }
+  const remove = async (pack: InstalledDesign) => {
+    if (!window.confirm(`从列表删除「${pack.name}」和它的提示词？\n人物、记忆、对话、皮肤和素材都会保留。`)) return
+    setBusy(true)
+    const result = await herApi.designRemove(pack.key)
+    if (result.ok) await load()
+    setNote(result.ok ? { kind: 'ok', text: `已从列表删除「${pack.name}」` } : { kind: 'error', text: result.message })
+    setBusy(false)
+  }
+  const savePrompts = async (text: string) => {
+    if (!current) return false
+    setBusy(true)
+    const result = await herApi.designPrompts(current.key, text)
+    if (result.ok) await load()
+    setNote(result.ok ? { kind: 'ok', text: `已保存「${current.name}」的提示词` } : { kind: 'error', text: result.message })
+    setBusy(false)
+    return result.ok
+  }
 
   const choose = async (files: FileList | null) => {
     const zip = [...(files ?? [])].find(f => /\.zip$/i.test(f.name))
@@ -53,31 +112,58 @@ export function DesignPacks({ state, apply }: { state: StateView; apply: Apply }
     if (preview === undefined) return
     setBusy(true)
     const result = await herApi.designApply(preview.token, choice)
-    setBusy(false)
-    if (!result.ok) return setNote({ kind: 'error', text: result.message })
+    if (!result.ok) {
+      setBusy(false)
+      return setNote({ kind: 'error', text: result.message })
+    }
     const r = result.record
-    const done = [r.character === undefined ? '' : `人物「${r.character}」`, r.skinId === undefined ? '' : '皮肤', r.materials > 0 ? `${r.materials} 个素材` : ''].filter(Boolean).join('、')
-    setNote({ kind: 'ok', text: `装好了：${done || '（没有勾任何部分）'}。${result.notes.join('；')}${choice.switchTo && r.cid !== undefined ? ' 正在换成她…' : ''}` })
+    setNote({ kind: 'ok', text: `已添加「${r.name}」。${result.notes.join('；')}` })
     setPreview(undefined)
-    void load()
-    void apply(herApi.state())
+    await refresh(r, choice.switchTo)
+    setBusy(false)
   }
   const toggle = (key: keyof DesignChoice) => (e: { target: { checked: boolean } }) => setChoice(c => ({ ...c, [key]: e.target.checked }))
   const p = preview
   const materialCount = p === undefined ? 0 : Object.values(p.materials).reduce((a, b) => a + b, 0)
+  const locked = busy || progress !== undefined
+  const canInstall = p && (choice.character || choice.skin || choice.intro || choice.pixelBackground || choice.pixels || (!p.character && choice.materials && materialCount > (p.materials.intro ?? 0)))
 
   return (
     <>
-      <section className="her-card">
+      <section className="her-card her-designs">
         <div className="her-card-head">
-          <h2>装一个设计包</h2>
+          <h2>已有设计包{list && <small> · {list.installed.length}</small>}</h2>
           <span className="her-row" style={{ margin: 0 }}>
-            <a className="her-btn small" href={SPEC} target="_blank" rel="noreferrer">设计包格式（标准文档）</a>
-            <button className="her-btn small primary" onClick={() => file.current?.click()}>选一个 zip…</button>
+            {compact ? <button className="her-btn small" onClick={() => go('designs')}>详情与导出</button>
+              : <a className="her-btn small" href={SPEC} target="_blank" rel="noreferrer">设计包格式</a>}
+            <button className="her-btn small primary" disabled={locked} onClick={() => file.current?.click()}>＋ 添加设计包</button>
           </span>
           <input ref={file} type="file" accept=".zip,application/zip" hidden onChange={e => { void choose(e.target.files); e.target.value = '' }} />
         </div>
-        <p className="her-muted">dsh-her 是她的身体引擎：角色、皮肤、开机动画这些设计，别人照着<a href={SPEC} target="_blank" rel="noreferrer">设计包格式</a>做好，你在这里装进来就能用。先看一眼里面有什么、是谁做的、什么许可，再决定装哪几部分；不会覆盖你已有的东西。</p>
+        {error && <p className="her-danger" role="alert">{error} <button className="her-btn small" onClick={() => void load()}>重试</button></p>}
+        {!list && !error && <p className="her-muted">正在读取设计包…</p>}
+        {list && (list.installed.length === 0
+          ? <p className="her-muted">还没有设计包。添加一个 zip，先预览内容和许可，再选择要装的部分。</p>
+          : <>
+            <p className="her-muted">点选即应用。带人物的设计包会一起切换人物和对话。</p>
+            <div className="her-design-list" role="group" aria-label="选择设计包">
+              {list.installed.map(pack => {
+                const active = pack.key === current?.key
+                const missing = pack.cid && !state.characters.some(c => c.cid === pack.cid)
+                return <div key={pack.key} className={`her-design-option${active ? ' on' : ''}`}>
+                  <button className="her-design-use" disabled={locked || !!missing} aria-pressed={active} onClick={() => void usePack(pack)}
+                    title={missing ? '人物已移走' : `${active ? '重新应用' : '应用'}「${pack.name}」 · ${new Date(pack.at).toLocaleString()}`}>
+                    <b>{pack.name}</b>
+                    <small>{missing ? '人物已移走' : active ? '✓ 正在使用' : pack.character ?? (pack.skinId ? '皮肤' : pack.intro ? '开机动画' : pack.background ? '像素背景' : '素材')} · {pack.version} · {pack.materials} 个素材</small>
+                  </button>
+                  <button className="her-btn small" disabled={locked} aria-label={`删除设计包「${pack.name}」`} onClick={() => void remove(pack)}>删除</button>
+                </div>
+              })}
+            </div>
+            {current
+              ? <PackPrompts key={current.key} pack={current} text={list.prompts} state={state} busy={locked} go={go} save={savePrompts} />
+              : <p className="her-faint">当前人物没有选用列表中的设计包。</p>}
+          </>)}
         {progress !== undefined && <p className="her-muted">正在读 {progress.file}（{Math.round(progress.done / Math.max(progress.total, 1) * 100)}%）</p>}
         {p !== undefined && (
           <div className="her-design">
@@ -91,6 +177,15 @@ export function DesignPacks({ state, apply }: { state: StateView; apply: Apply }
               </div>
             </div>
             {p.newer !== undefined && <p className="her-warn">这个设计包是给 dsh-her {p.newer} 以上做的，你装的是 {state.version}：有的地方可能用不上，最好先更新。</p>}
+            {p.prompts && <div className="her-row">
+              <span className="her-muted">包含制作提示词，可随包保存。</span>
+              {current && current.id === p.manifest.id && current.version === p.manifest.version && current.author === p.manifest.author && (
+                <button className="her-btn small" disabled={busy} onClick={async () => {
+                  if (list?.prompts && !window.confirm('用原包里的提示词替换当前包已保存的提示词？')) return
+                  if (await savePrompts(p.prompts!)) setPreview(undefined)
+                }}>只补入当前包的提示词</button>
+              )}
+            </div>}
             <div className="her-design-parts">
               {p.character !== undefined && (
                 <label className="her-setrow"><div><b>人物「{p.character.name}」</b><span>{p.stage === undefined ? '' : `带编排（${p.stage.scenes} 个场景）和 ${materialCount - (p.materials.intro ?? 0)} 个素材。`}装成一个新人物，你现在的人物不变。「{p.character.persona}…」</span></div><input type="checkbox" checked={choice.character} onChange={toggle('character')} /></label>
@@ -129,21 +224,21 @@ export function DesignPacks({ state, apply }: { state: StateView; apply: Apply }
             <label className="her-check her-design-read"><input type="checkbox" checked={read} onChange={e => setRead(e.target.checked)} />我看过许可（{p.manifest.license}），会按它来用</label>
             <div className="her-row">
               <button className="her-btn" onClick={() => setPreview(undefined)}>不装了</button>
-              <button className="her-btn primary" disabled={!read || busy} onClick={() => void install()}>{busy ? '正在装…' : '装进来'}</button>
+              <button className="her-btn primary" disabled={!read || !canInstall || busy} onClick={() => void install()}>{busy ? '正在装…' : '装进来'}</button>
             </div>
           </div>
         )}
-        {note !== undefined && <p className={note.kind === 'ok' ? 'her-ok' : 'her-danger'}>{note.text}</p>}
+        {note !== undefined && <p role="status" className={note.kind === 'ok' ? 'her-ok' : 'her-danger'}>{note.text}</p>}
       </section>
 
-      {list !== undefined && list.installed.length > 0 && (
+      {!compact && list !== undefined && list.installed.length > 0 && (
         <section className="her-card">
-          <h2>已装的设计包</h2>
+          <h2>作者和许可</h2>
           <p className="her-muted">别人的设计，用的时候请按它的许可注明出处。</p>
           <table className="her-table">
             <thead><tr><th>名字</th><th>作者</th><th>许可</th><th>装了什么</th></tr></thead>
             <tbody>{list.installed.map(d => (
-              <tr key={`${d.id}-${d.at}`}>
+              <tr key={d.key}>
                 <td>{d.homepage === undefined ? d.name : <a href={d.homepage} target="_blank" rel="noreferrer">{d.name}</a>} <span className="her-faint">{d.version}</span></td>
                 <td>{d.author}</td>
                 <td>{d.license}</td>
@@ -154,7 +249,7 @@ export function DesignPacks({ state, apply }: { state: StateView; apply: Apply }
         </section>
       )}
 
-      {list !== undefined && <ExportCard list={list} state={state} />}
+      {!compact && list !== undefined && <ExportCard list={list} state={state} />}
     </>
   )
 }
@@ -171,8 +266,10 @@ function ExportCard({ list, state }: { list: DesignsList; state: StateView }) {
     { key: 'sheet', label: '三视图', text: e.sheet === undefined ? '素材库里还没有她的三视图。' : `「${e.sheet}」`, ok: e.sheet !== undefined },
     { key: 'skin', label: '现在的皮肤', text: e.skin === undefined ? '现在用的不是你自己的皮肤。' : `「${e.skin}」`, ok: e.skin !== undefined },
     { key: 'intro', label: '开机动画', text: e.intro === undefined ? '开机动画不是素材库里的。' : `「${e.intro}」`, ok: e.intro !== undefined },
+    { key: 'prompts', label: '当前设计包提示词', text: list.prompts ? '包含全部已保存的制作提示词，请先确认有权分享。' : '当前没有已保存的制作提示词。', ok: !!list.prompts },
   ]
   const chosen = available.filter(a => a.ok && parts[a.key]).map(a => a.key)
+  const canExport = chosen.some(key => key !== 'prompts')
   const id = (form.id || form.name).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')
   const href = `/api/dsh-her/web/design-export?${new URLSearchParams({ parts: chosen.join(','), id: id.length >= 2 ? id : `her-${Date.now().toString(36)}`, name: form.name, author: form.author, version: form.version, license: form.license, description: form.description })}`
   return (
@@ -194,8 +291,8 @@ function ExportCard({ list, state }: { list: DesignsList; state: StateView }) {
         <label className="wide">说明<input className="her-input" value={form.description} maxLength={400} placeholder="一两句话：这是一个什么样的她" onChange={ev => setForm(f => ({ ...f, description: ev.target.value }))} /></label>
       </div>
       <div className="her-row">
-        <a className={`her-btn primary${chosen.length === 0 ? ' disabled' : ''}`} aria-disabled={chosen.length === 0} href={chosen.length === 0 ? undefined : href} download={`${form.name || 'her'}.zip`}>导出（zip）</a>
-        <span className="her-faint">之后可以照着标准文档再改 design.json，比如加一张封面 cover.png。</span>
+        <a className={`her-btn primary${canExport ? '' : ' disabled'}`} aria-disabled={!canExport} href={canExport ? href : undefined} download={`${form.name || 'her'}.zip`}>导出（zip）</a>
+        <span className="her-faint">{canExport ? '之后可以照着标准文档再改 design.json，比如加一张封面 cover.png。' : '请至少选择一项人设、编排、三视图、皮肤或开机动画。'}</span>
       </div>
     </section>
   )

@@ -13,9 +13,9 @@ import type { PixelBackground } from '../core/pixel.ts'
 import { herApi } from './api.ts'
 import { inkOf, PixelFrame } from './pixel/host.ts'
 
-const CHAT_COLUMN = '[class*="_centerCol"]'
+export const CHAT_COLUMN = '[class*="_centerCol"]'
 /** The conversation's root (its class is a hash; its phase attribute is not): hero, settling or active. */
-const CONVERSATION = '[class*="_root"][data-phase]'
+export const CONVERSATION = '[class*="_root"][data-phase]'
 /** dsh's own home whale. */
 const DSH_WHALE_HIDDEN = '[data-home-whale]{visibility:hidden!important}'
 const COMPOSER = '[class*="_composerSeat"]'

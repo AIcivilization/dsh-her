@@ -4,7 +4,7 @@ import type { PixelsView, SkinsView, StageView, StateView, VoicesView } from '..
 import type { ManualInstall } from '../dsh/body-install.ts'
 import type { DraftSummary, DraftView } from '../dsh/pixel-drafts.ts'
 import type { ChatView } from '../dsh/pixel-chat.ts'
-import type { DesignChoice, DesignPreview, InstalledDesign } from '../dsh/design-packs.ts'
+import type { DesignChoice, DesignPacks, DesignPreview, InstalledDesign } from '../dsh/design-packs.ts'
 import { isRemotePage } from '../core/where.ts'
 import type { LookProject, WorkshopCard } from '../core/workshop.ts'
 import type { ProjectStatus } from '../dsh/workshop.ts'
@@ -13,7 +13,7 @@ import type { ClipUse, ClipsView } from '../pack/types.ts'
 export type { PixelsView, SkinsView, StageView, StateView, VoicesView }
 export type { DraftSummary, DraftView, ChatView }
 export type { DesignChoice, DesignPreview, InstalledDesign }
-export type DesignsList = { installed: InstalledDesign[]; exportable: { character: string; stage?: { scenes: number; materials: number; skipped: string[] }; sheet?: string; skin?: string; intro?: string } }
+export type DesignsList = ReturnType<DesignPacks['list']>
 
 export interface FrameRegion {
   x: number
@@ -130,6 +130,9 @@ export const herApi = {
   designOpen: (focus: string) => post<{ sessionId: string }>('/design/open', { focus }),
   designSkin: (id?: string) => post<{ sessionId: string }>('/design/skin', id === undefined ? {} : { id }),
   designsList: () => post<DesignsList>('/designs/list'),
+  designUse: (key: string) => post<{ record: InstalledDesign }>('/designs/use', { key }),
+  designRemove: (key: string) => post<{}>('/designs/remove', { key }),
+  designPrompts: (key: string, text: string) => post<{}>('/designs/prompts', { key, text }),
   designApply: (token: string, choice: DesignChoice) => post<{ record: InstalledDesign; notes: string[] }>('/designs/apply', { token, choice }),
   libraryUndo: (row: string, name: string) => post<StageView>('/library/undo', { row, name }),
   skinsGet: () => post<SkinsView>('/skins/get'),

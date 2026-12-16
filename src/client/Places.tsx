@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { desktopHere, desktopOffered, herApi, type StateView } from './api.ts'
+import { desktopOffered, herApi, remotePage, type StateView } from './api.ts'
 import type { Apply } from './parts.tsx'
 
 const frame = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
@@ -19,7 +19,7 @@ const Her = ({ x, y, s = 1 }: { x: number; y: number; s?: number }) => (
 const PICTURES: Record<string, ReactNode> = {
   wallpaper: <><rect x="2" y="3" width="52" height="34" rx="4" fill="color-mix(in srgb, var(--her-ink) 22%, transparent)" stroke="var(--her-ink)" strokeWidth="1.4" /><Her x={41} y={18} s={1.25} /><rect x="8" y="9" width="24" height="17" rx="2" {...frame} fill="var(--her-paper)" /><path d="M8 13.5h24" {...frame} /></>,
   overlay: <><rect x="2" y="3" width="52" height="34" rx="4" {...frame} /><rect x="8" y="9" width="30" height="20" rx="2" {...frame} /><path d="M8 13.5h30" {...frame} /><Her x={42} y={22} s={1.25} /></>,
-  web: <><rect x="2" y="3" width="52" height="34" rx="4" {...frame} /><path d="M2 10h52" {...frame} /><circle cx="7" cy="6.5" r=".9" fill="currentColor" /><circle cx="11" cy="6.5" r=".9" fill="currentColor" /><path d="M16 10v27" {...frame} /><Her x={44} y={22} s={1.2} /></>,
+  web: <><rect x="16" y="10" width="38" height="27" fill="var(--her-ink)" opacity=".22" /><rect x="2" y="3" width="52" height="34" rx="4" {...frame} /><path d="M2 10h52M16 10v27M21 16h14M21 20h9M21 30h26" {...frame} /><Her x={43} y={16} /></>,
   avatar: <><rect x="2" y="3" width="52" height="34" rx="4" {...frame} /><rect x="9" y="22" width="38" height="10" rx="5" {...frame} /><circle cx="39" cy="19" r="4.6" fill="var(--her-ink)" /></>,
   tray: <><rect x="2" y="3" width="52" height="34" rx="4" {...frame} /><path d="M2 11h52" {...frame} /><rect x="38" y="5" width="10" height="4" rx="2" fill="var(--her-ink)" /></>,
 }
@@ -27,6 +27,11 @@ const Picture = ({ name }: { name: string }) => <svg className="her-place-pic" v
 
 /** The five switches as the page shows them, in this order. */
 type PlaceKey = 'wallpaper' | 'overlay' | 'web' | 'avatar' | 'tray'
+
+export function chatBackgroundOn(state: StateView): boolean {
+  const web = state.body.web
+  return web.place === 'background' && web.scope === 'chat' && state.places.web && (remotePage || state.places.webAlways || !state.body.running)
+}
 
 /**
  * Where she appears, a row of switches under the picture on 总览: switch one
@@ -37,14 +42,16 @@ export function PlacesRow({ state, apply }: { state: StateView; apply: Apply }) 
   const p = state.places
   const body = state.body
   const offered = desktopOffered(body)
-  const desk = desktopHere(body)
-  const set = (change: Partial<StateView['places']>) => void apply(herApi.places(change)).then(() => window.__herFloat?.refresh())
-  /** In dsh: on means she is really in the page, beside a desktop body too. */
-  const webOn = p.web && (p.webAlways || !desk)
+  const set = (change: Partial<StateView['places']>) => void apply(herApi.places(change)).then(ok => {
+    if (!ok) return
+    if (change.web) window.__herFloat?.setHidden(false)
+    else window.__herFloat?.refresh()
+  })
+  const webOn = chatBackgroundOn(state)
   const tiles: Array<{ key: PlaceKey; label: string; on: boolean; disabled: boolean; note?: string; change: (on: boolean) => Partial<StateView['places']> }> = [
     { key: 'wallpaper', label: '壁纸里', on: offered && p.wallpaper, disabled: !offered, change: on => ({ wallpaper: on }) },
     { key: 'overlay', label: '桌面上', on: offered && p.overlay, disabled: !offered, change: on => ({ overlay: on }) },
-    { key: 'web', label: 'dsh中', on: webOn, disabled: false, change: on => (on ? { web: true, webAlways: true } : { web: false }) },
+    { key: 'web', label: '在 dsh 中', on: webOn, disabled: false, change: on => ({ web: on }) },
     { key: 'avatar', label: 'dsh对话框上', on: p.avatar, disabled: false, change: on => ({ avatar: on }) },
     { key: 'tray', label: state.platform === 'win32' ? '托盘图标' : '菜单栏图标', on: offered && p.tray, disabled: !offered, change: on => ({ tray: on }) },
   ]
@@ -72,8 +79,12 @@ export function PlacesRow({ state, apply }: { state: StateView; apply: Apply }) 
           </label>
         ))}
       </div>
+      {webOn && !body.web.canBackground
+        ? <p className="her-warn">还没有壁纸场景。给设计图里的「壁纸 · 平时」添加图片或视频后，对话背景就会显示。</p>
+        : <p className="her-muted">「在 dsh 中」把壁纸场景铺在对话后面，可以单独开关。小头像由「dsh对话框上」控制。</p>}
+      {webOn && body.web.canBackground && <details className="her-more"><summary>调整对话背景的遮罩和朦胧</summary><VeilSliders state={state} apply={apply} /></details>}
       <div className="her-setrow her-places-size">
-        <div><b>她的大小</b><span>桌面上浮着的她和 dsh 中的桌宠；桌面上也可以右键她 → 大小。</span></div>
+        <div><b>桌宠大小</b><span>只调整浮动的桌宠，壁纸和对话背景始终铺满。</span></div>
         <span className="her-range">
           <input type="range" min={50} max={160} step={10} value={Math.round(scale * 100)} aria-label="她的大小" disabled={state.off} onChange={e => resize(Number(e.target.value) / 100)} />
           <i>{Math.round(scale * 100)}%</i>

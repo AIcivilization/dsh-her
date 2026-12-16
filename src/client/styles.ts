@@ -260,6 +260,17 @@ ${DARK} .her-wechat-word{color:${WECHAT.darkText}}
 .her-tab:hover{color:${TEXT}}
 .her-tab.on{background:${LAYER1};color:${TEXT};font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.18)}
 .her-subtabs{margin:4px 0 8px}
+.her-create-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.her-create-bar .her-tabs{margin:0}
+.her-create-bar .her-tab{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.her-create-bar .her-tab:focus-visible{outline:2px solid ${INK};outline-offset:1px}
+@container (max-width: 460px){
+  .her-nav .her-nav-item{padding:0 7px;gap:5px}
+  .her-nav .her-nav-item:not(.on) .her-icon{display:none}
+  .her-create-bar .her-tabs{width:100%;box-sizing:border-box}
+  .her-create-bar .her-tab{flex:1;justify-content:center;padding:6px 4px}
+  .her-create-bar .her-tab .her-icon{display:none}
+}
 .her-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(156px,1fr));gap:8px;margin:10px 0}
 .her-place{justify-content:flex-start;gap:14px}
 .her-place>div{flex:1}
@@ -317,10 +328,8 @@ ${DARK} .her-wechat-word{color:${WECHAT.darkText}}
 .her-show-ava{position:absolute;right:20%;bottom:100%;width:16%;aspect-ratio:1}
 .her-show-ava img,.her-show-ava video{width:100%;height:100%;object-fit:contain;display:block}
 .her-show-ava.none{border-radius:50%;border:1.5px dashed ${tint(TEXT, 40)};margin-bottom:.4cqw}
-.her-show-webher{position:absolute;right:2%;bottom:24%;height:38%;aspect-ratio:9/16}
 .her-show-pet{position:absolute;right:6%;bottom:0;height:60%;aspect-ratio:9/16;filter:drop-shadow(0 1cqw 1.6cqw rgba(0,0,0,.35))}
-.her-show-pet.none,.her-show-webher.none{border-radius:45% 45% 10% 10%;border:1.5px dashed rgba(255,255,255,.7);background:rgba(255,255,255,.12);aspect-ratio:9/19;filter:none}
-.her-show-webher.none{border-color:${tint(TEXT, 40)};background:${tint(TEXT, 6)}}
+.her-show-pet.none{border-radius:45% 45% 10% 10%;border:1.5px dashed rgba(255,255,255,.7);background:rgba(255,255,255,.12);aspect-ratio:9/19;filter:none}
 .her-show-bubble{position:absolute;display:flex;flex-direction:column;gap:.4cqw;max-width:34%;padding:1.1cqw 1.8cqw;border-radius:1.8cqw 1.8cqw .4cqw 1.8cqw;background:rgba(24,26,38,.88);color:#f2f3f8;font-size:1.75cqw;line-height:1.45;box-shadow:0 .8cqw 2.4cqw rgba(0,0,0,.3),0 0 0 1px ${tint(INK, 45)}}
 .her-show-bubble em{align-self:flex-start;max-width:100%;padding:0 1cqw;border-radius:99px;background:rgba(242,243,248,.12);color:rgba(242,243,248,.75);font-style:normal;font-size:1.45cqw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .her-show-bar{position:absolute;bottom:3%;width:34%;display:flex;flex-direction:column;gap:.9cqw;padding:1.4cqw;border-radius:2cqw;background:rgba(24,26,38,.94);color:#f2f3f8;font-size:1.5cqw;line-height:1.45;box-shadow:0 1cqw 3cqw rgba(0,0,0,.4),0 0 0 1px ${tint(INK, 45)}}
@@ -332,9 +341,9 @@ ${DARK} .her-wechat-word{color:${WECHAT.darkText}}
 .her-show-bar-row i.send{background:${INK}}
 .her-show-desk.none{display:flex;align-items:center;justify-content:flex-end;padding:0 6% 12% 0;color:rgba(255,255,255,.55);font-size:1.6cqw;border:1.5px dashed rgba(255,255,255,.35);border-radius:10px}
 .her-show-webbg{position:absolute;inset:0;overflow:hidden;z-index:0}
-.her-show-webbg::after{content:"";position:absolute;inset:0;background:color-mix(in srgb, ${v('bg-base', 'Canvas')} var(--veil,45%), transparent);backdrop-filter:blur(var(--soft,0px))}
+.her-show-webbg::after{content:"";position:absolute;inset:0;background:color-mix(in srgb, var(--her-chat-base, ${v('bg-base', 'Canvas')}) var(--veil,45%), transparent);backdrop-filter:blur(var(--soft,0px))}
 .her-show-chat>*:not(.her-show-webbg){position:relative;z-index:1}
-.her-show-chat>.her-show-box,.her-show-chat>.her-show-webher{position:absolute}
+.her-show-chat>.her-show-box{position:absolute}
 .her-show-offchip{position:absolute;left:50%;top:50%;translate:-50% -50%;padding:.8cqw 2.4cqw;border-radius:99px;background:rgba(0,0,0,.6);color:#fff;font-size:2cqw;font-weight:600}
 .her-show-label.gone{opacity:.55}
 .her-seg{flex:none;display:inline-flex;padding:2px;border-radius:999px;background:${FIELD};border:1px solid ${LINE}}
@@ -401,6 +410,22 @@ ${DARK} .her-wechat-word{color:${WECHAT.darkText}}
 .her-table th,.her-table td{padding:6px 8px;border-bottom:1px solid ${LINE};text-align:left;vertical-align:top}
 .her-table th{color:${MUTED};font-weight:600}
 .her-table code{white-space:nowrap}
+.her-designs .her-card-head{flex-wrap:wrap;gap:8px}
+.her-designs h2 small{font-weight:400;color:${MUTED}}
+.her-design-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:8px;max-height:245px;overflow:auto;padding:2px}
+.her-design-option{display:flex;align-items:center;gap:6px;padding-right:10px;border-radius:11px;border:1px solid ${LINE};background:${FIELD}}
+.her-design-option:hover{border-color:${tint(INK, 50)}}
+.her-design-option.on{background:${tint(INK, 8)};border-color:${INK}}
+.her-design-use{flex:1;min-width:0;padding:10px 12px;text-align:left;color:${TEXT};border:none;background:none;font:inherit;cursor:pointer;border-radius:10px}
+.her-design-use:disabled{opacity:.6;cursor:default}
+.her-design-use b,.her-design-use small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.her-design-use small{font-size:12px;color:${MUTED}}
+.her-design-option.on .her-design-use small,.her-design-option.on b{color:${INK}}
+.her-design-option>.her-btn{background:none;color:${MUTED};border-color:transparent}
+.her-design-option>.her-btn:hover{color:${DANGER};background:${tint(DANGER, 10)}}
+.her-pack-prompts{margin:10px 2px 0;overflow-wrap:anywhere}
+.her-pack-prompts .her-select{flex:1 1 250px;min-width:0}
+.her-pack-prompts .her-textarea{resize:vertical}
 .her-design{margin-top:12px;padding:14px 16px;border:1px solid ${tint(INK, 40)};border-radius:14px;background:${tint(INK, 5)}}
 .her-design-head{display:flex;gap:14px;align-items:flex-start}
 .her-design-head h3{margin:0 0 2px;font-size:16px}

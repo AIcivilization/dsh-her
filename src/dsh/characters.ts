@@ -89,7 +89,10 @@ export class Characters {
 
   /** A new character, set up enough to talk; returns her id. */
   create(character: Character): string {
-    const cid = `c${Date.now().toString(36)}`
+    // Two imports can share a clock tick. Never save the second pack over the first one.
+    let stamp = Date.now()
+    let cid = `c${stamp.toString(36)}`
+    while (cid === this.first || existsSync(join(this.dir, cid))) cid = `c${(++stamp).toString(36)}`
     saveCharacter(join(this.dir, cid), { ...character, onboarded: true })
     return cid
   }

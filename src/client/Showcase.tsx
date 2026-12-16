@@ -10,7 +10,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { StackedView } from '../../body/renderer/stacked.ts'
 import type { ShowMedia } from '../dsh/web-body.ts'
-import { desktopHere, desktopOffered, type StateView } from './api.ts'
+import { desktopOffered, type StateView } from './api.ts'
+import { chatBackgroundOn } from './Places.tsx'
 
 type Tone = 'ok' | 'warn' | 'off'
 export type ShowTarget = 'places' | 'stage' | 'look' | 'library' | 'skin' | 'voice' | 'speak' | 'guide'
@@ -81,7 +82,6 @@ export function Showcase({ state, onGo }: { state: StateView; onGo: (target: Sho
   const body = state.body
   const places = state.places
   const offered = desktopOffered(body)
-  const desk = desktopHere(body)
   const off = state.off
   const { desktop, pet } = state.show
   const avatar = body.web.avatar
@@ -93,15 +93,14 @@ export function Showcase({ state, onGo }: { state: StateView; onGo: (target: Sho
   // Each place is in the picture exactly when it is switched on (and she is on).
   const wallpaperOn = !off && offered && places.wallpaper
   const overlayOn = !off && offered && places.overlay
-  const webOn = !off && places.web && (places.webAlways || !desk)
+  const webOn = !off && chatBackgroundOn(state)
   const avatarOn = !off && places.avatar
   const trayOn = offered && places.tray
-  const webBackground = webOn && body.web.place === 'background' && desktop !== undefined
 
   /** Where her answer shows: over her head where she is seen (floating, else the wallpaper, else the page), or in the talk bar. */
   const bubbleAt = overlayOn ? { right: 4, bottom: 62, at: { x: 88, y: 30 } }
     : wallpaperOn ? { right: 8, bottom: 50, at: { x: 84, y: 44 } }
-    : webOn && !webBackground ? { right: 41, bottom: 63, at: { x: 52, y: 33 } }
+    : webOn && desktop !== undefined ? { right: 41, bottom: 63, at: { x: 52, y: 33 } }
     : undefined
   const barAt = overlayOn ? { right: 27, at: { x: 56, y: 86 } } : { right: 33, at: { x: 50, y: 86 } }
   const typing = talk === 'type' && !off
@@ -118,8 +117,8 @@ export function Showcase({ state, onGo }: { state: StateView; onGo: (target: Sho
     : { tone: voiceOk ? 'ok' : 'warn', text: voiceOk ? '说话时：出声，字在她头顶' : '说话时：声音没准备好，只出字' }
 
   const all: Callout[] = [
-    { key: 'web', n: 1, title: 'dsh 中的她', side: 'top', pos: px(54), at: webBackground ? { x: 38, y: 40 } : { x: 54, y: 48 }, to: 'look', shown: webOn,
-      ...status(webOn, pet !== undefined || desktop !== undefined, body.web.place === 'background' ? '作背景，铺在页面后面' : '桌宠，能拖、能点', '还没有形象') },
+    { key: 'web', n: 1, title: 'dsh 对话背景', side: 'top', pos: px(54), at: { x: 38, y: 40 }, to: desktop === undefined ? 'library' : 'places', shown: webOn,
+      ...status(webOn, desktop !== undefined, desktop?.name, '还没有壁纸场景') },
     { key: 'tray', n: 2, title: mac ? '菜单栏图标' : '托盘图标', side: 'top', pos: px(90), at: { x: 90, y: 2.4 }, to: 'places', shown: trayOn,
       ...(offered ? { tone: trayOn ? 'ok' as const : 'off' as const, text: trayOn ? '点它出菜单' : '关着，在下面打开' } : noDesk) },
     { key: 'dsh', n: 3, title: 'dsh 的皮肤', side: 'left', pos: 20, at: { x: 5, y: 15 }, to: 'skin', shown: true,
@@ -162,9 +161,8 @@ export function Showcase({ state, onGo }: { state: StateView; onGo: (target: Sho
           <div className="her-show-dsh">
             <div className="her-show-side"><i /><i className="on" /><i /><i /></div>
             <div className="her-show-chat">
-              {webBackground && <span className="her-show-webbg" style={{ ['--veil' as string]: `${body.web.veil.dim}%`, ['--soft' as string]: `${body.web.veil.blur / 4}px` }}><Media media={desktop!} className="her-show-fill cover" /></span>}
+              {webOn && desktop !== undefined && <span className="her-show-webbg" style={{ ['--veil' as string]: `${body.web.veil.dim}%`, ['--soft' as string]: `${body.web.veil.blur / 4}px` }}><Media media={desktop} className="her-show-fill cover" /></span>}
               <p className="you" /><p /><p className="short" /><p className="you short" />
-              {webOn && !webBackground && figure('her-show-webher')}
               <div className="her-show-box">
                 <span>想和她说点什么…</span>
                 {avatarOn && (

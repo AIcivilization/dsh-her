@@ -74,6 +74,8 @@ const csp = /<meta http-equiv="Content-Security-Policy"[^>]*>/
 if (!csp.test(html)) throw new Error('body/renderer/index.html has no CSP to replace')
 // The window is small here: her words go over the top of a scene, whatever its layout says.
 const WEB_STYLE = `<style>
+    /* Match the overview's wallpaper crop even in a narrow conversation. */
+    body.wallpaper.scene:not(.region) #stage :is(video, canvas) { object-fit: cover; }
     body.scene #bubble, body.region.scene #bubble { left: 4%; right: 4%; width: auto; top: 6px; bottom: auto; justify-content: center; }
     /* As the page's background: clear of her face, up in a corner. */
     body.wallpaper.scene #bubble { left: auto !important; right: 4%; width: min(34%, 420px); top: 56px; bottom: auto !important; justify-content: flex-end; }

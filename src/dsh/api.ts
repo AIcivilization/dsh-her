@@ -259,7 +259,7 @@ export interface ApiRuntime {
   bodyOpenFolder(): void
   /** The web body: whether to show, her config, a message from the page, the setting. */
   /** `remote`: the page is open on another device than the one running dsh. */
-  webStatus(screen: { w: number; h: number; scale: number } | undefined, remote: boolean): { show: boolean; pill: boolean; veil: WebVeil; mode: WebMode; place: WebPlace; scope: WebScope; focus: boolean; open?: string; page?: SettingsPage; chat?: boolean; avatar?: AvatarView; skin?: { id: string; rev: number }; intro?: WebIntro; pixelBg?: PixelBackground }
+  webStatus(screen: { w: number; h: number; scale: number } | undefined, remote: boolean): { cid: string; show: boolean; pill: boolean; veil: WebVeil; mode: WebMode; place: WebPlace; scope: WebScope; canBackground: boolean; focus: boolean; open?: string; page?: SettingsPage; chat?: boolean; avatar?: AvatarView; skin?: { id: string; rev: number }; intro?: WebIntro; pixelBg?: PixelBackground }
   /** A new folder for files coming from the browser, and importing it as a pack (with no desktop body). */
   webNewBatch(): string
   importBatch(batch: string, name?: string): Promise<void>
@@ -271,7 +271,10 @@ export interface ApiRuntime {
   webSetPlace(change: { place?: WebPlace; scope?: WebScope }): void
   webSetVeil(change: Partial<WebVeil>): void
   /** 设计包: what came in, and what the character of now could go out with. */
-  designsList(): { installed: InstalledDesign[]; exportable: ReturnType<DesignPacks['exportable']> }
+  designsList(): ReturnType<DesignPacks['list']>
+  designUse(key: string): InstalledDesign
+  designRemove(key: string): void
+  designPrompts(key: string, text: string): void
   /** Put in the parts chosen of a pack looked at before. */
   designApply(token: string, choice: DesignChoice): { record: InstalledDesign; notes: string[] }
   /** "移走" on the 形象 page: a 外形包 or 形象 (`look:<id>`) aside, kept in `.removed`; its name. */
@@ -573,6 +576,15 @@ export function apiHandlers(rt: ApiRuntime): Record<string, Handler> {
     },
     '/chat/scenes': async () => ({ ...rt.chatScenes() }),
     '/designs/list': async () => ({ ...rt.designsList() }),
+    '/designs/use': async body => ({ record: rt.designUse(str(body.key, '设计包')) }),
+    '/designs/remove': async body => {
+      rt.designRemove(str(body.key, '设计包'))
+      return {}
+    },
+    '/designs/prompts': async body => {
+      rt.designPrompts(str(body.key, '设计包'), str(body.text, '提示词'))
+      return {}
+    },
     '/pack/remove': async body => {
       const name = rt.packRemove(str(body.id, '外形'))
       return { name, ...withState() }

@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { herApi, type SkinsView } from './api.ts'
+import type { Section as SettingsSection } from './settings-nav.ts'
 import { Icon } from './icons.tsx'
 import { inkOf, PixelFrame } from './pixel/host.ts'
 import type { PixelLook } from '../core/pixel.ts'
@@ -44,7 +45,7 @@ export function introOf(skins: SkinsView): { pixel?: string; url?: string } {
   return { url: `/api/dsh-her/web/library-file?row=intro&name=${encodeURIComponent(source)}` }
 }
 
-type Section = 'persona' | 'voice' | 'memory' | 'map' | 'look' | 'stage' | 'library' | 'guide' | 'skin' | 'pixels' | 'designs' | 'workshop' | 'speak' | 'initiative' | 'talk' | 'model' | 'about'
+type Section = Exclude<SettingsSection, 'home'>
 
 export interface Tile {
   to: Section

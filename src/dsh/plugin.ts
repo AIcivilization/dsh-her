@@ -1046,6 +1046,8 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
         folderPicks.delete(message.id)
         break
       case 'look.state':
+        // The desktop has already persisted the new scene. A chat wallpaper uses the same one.
+        if (webBody.connected && message.look !== null && message.look.current !== bodyLook?.current && webBody.place().place === 'background') webBody.reload()
         bodyLook = message.look ?? undefined
         break
       case 'pack.progress':
@@ -1147,16 +1149,7 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
    * there; when she starts, it is worn — or, the first time, the one worn
    * now is written there, so each keeps what she had.
    */
-  const wearOwnSkin = (id: string | null) => {
-    const { stage } = stages.load()
-    if (stage === undefined) return
-    const base = stage.scenes[0]!
-    const mark = id ?? 'none'
-    if (base.cells.skin?.use[0] === mark) return
-    base.cells.skin = { use: [mark] }
-    if (!stage.rows.includes('skin')) stage.rows = ['skin', ...stage.rows]
-    stages.save(stage)
-  }
+  const wearOwnSkin = (id: string | null) => stages.setSkin(id ?? undefined)
   if (stages.exists) {
     const own = stages.load().stage?.scenes[0]?.cells.skin?.use[0]
     if (own === undefined) wearOwnSkin(skins.current() ?? null)
@@ -1851,7 +1844,7 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
     },
     webStatus: (screen, remote) => {
       if (screen !== undefined) webScreen = screen
-      const { place, scope } = webBody.place()
+      const { place, scope, canBackground } = webBody.place()
       const avatar = webAvatar()
       // "完整对话" or "设置…" from a body: the first dsh page that asks after it opens her conversation, or her settings.
       const request = openRequest !== undefined && Date.now() - openRequest.at < 30_000 ? openRequest : undefined
@@ -1871,7 +1864,7 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
         : `/api/dsh-her/web/library-file?row=intro&name=${encodeURIComponent(intro.source)}`
       const pixelBg = herOff ? undefined : pixels.worn()
       return {
-        show: webShown(remote), pill: pillShown(), veil: webBody.veil(), mode: webBody.mode, place, scope, focus: initiative.focused,
+        cid, show: webShown(remote), pill: pillShown(), veil: webBody.veil(), mode: webBody.mode, place, scope, canBackground, focus: initiative.focused,
         ...(open === undefined ? {} : { open }), ...(page === undefined ? {} : { page }), ...(chat ? { chat } : {}), ...(avatar === undefined ? {} : { avatar }),
         ...(skin === undefined ? {} : { skin }), ...(introClip === undefined ? {} : { intro: { url: introClip, when: intro.when } }),
         ...(pixelIntro === undefined ? {} : { intro: { pixel: { id: pixelIntro, look: intro.look }, when: intro.when } }),
@@ -1924,7 +1917,15 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
       refreshBodyPack()
     },
     webSetVeil: change => webBody.setVeil(change),
-    designsList: () => ({ installed: designs.installed(), exportable: designs.exportable() }),
+    designsList: () => designs.list(),
+    designUse: key => {
+      const record = designs.use(key)
+      if (record.cid && record.cid !== cid) api.characterUse(record.cid)
+      else if (record.cid) applyStage()
+      return record
+    },
+    designRemove: key => designs.remove(key),
+    designPrompts: (key, text) => designs.savePrompts(key, text),
     designApply: (token, choice) => {
       const { record, notes } = designs.apply(token, choice)
       log({ event: 'design-pack', action: 'install', id: record.id, cid: record.cid ?? null, skin: record.skinId ?? null })
@@ -1968,7 +1969,10 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
         // The page's floating window takes its new size.
         webBody.reload()
       }
-      if (change.web !== undefined) webBody.mode = change.web ? (webBody.mode === 'off' ? 'auto' : webBody.mode) : 'off'
+      if (change.web !== undefined) {
+        webBody.setChatBackground(change.web)
+        if (change.web) refreshBodyPack()
+      }
       if (change.webAlways !== undefined && webBody.mode !== 'off') webBody.mode = change.webAlways ? 'on' : 'auto'
       log({ event: 'places', ...change })
     },
@@ -2440,7 +2444,7 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
     // A 设计包 of the character of now (docs/设计包格式.md §7).
     get('design-export', request => {
       const q = new URL(request.url).searchParams
-      const parts = new Set((q.get('parts') ?? '').split(',').filter((p): p is 'character' | 'stage' | 'sheet' | 'skin' | 'intro' => ['character', 'stage', 'sheet', 'skin', 'intro'].includes(p)))
+      const parts = new Set((q.get('parts') ?? '').split(',').filter((p): p is 'character' | 'stage' | 'sheet' | 'skin' | 'intro' | 'prompts' => ['character', 'stage', 'sheet', 'skin', 'intro', 'prompts'].includes(p)))
       try {
         const { zip } = designs.export({
           parts, id: q.get('id') ?? '', name: q.get('name') ?? '', author: q.get('author') ?? '', version: q.get('version') ?? '1.0.0', license: q.get('license') ?? '',

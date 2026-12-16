@@ -25,7 +25,7 @@ const NEEDS_DESKTOP = '要选文件夹的窗口，现在只有桌面身体能弹
 
 const copy = (text: string) => void navigator.clipboard?.writeText(text)
 
-export function Workshop({ state, apply }: { state: StateView; apply: Apply }) {
+export function Workshop({ state, apply, active }: { state: StateView; apply: Apply; active: boolean }) {
   const [items, setItems] = useState<Item[]>([])
   const [open, setOpen] = useState<string>()
   const [draft, setDraft] = useState<LookProject>()
@@ -41,10 +41,11 @@ export function Workshop({ state, apply }: { state: StateView; apply: Apply }) {
   }, [])
   // Pictures and clips arrive in the folder while the page is open.
   useEffect(() => {
+    if (!active) return
     void reload()
     const timer = setInterval(() => void reload(), 4000)
     return () => clearInterval(timer)
-  }, [reload])
+  }, [active, reload])
 
   const status = items.find(i => i.project.id === open)?.status
   const choose = (item: Item) => {
@@ -132,7 +133,9 @@ export function Workshop({ state, apply }: { state: StateView; apply: Apply }) {
   }
 
   const [examples, setExamples] = useState<Example[]>([])
-  useEffect(() => { void herApi.workshopExamples().then(r => { if (r.ok) setExamples(r.examples) }) }, [])
+  useEffect(() => {
+    if (active) void herApi.workshopExamples().then(r => { if (r.ok) setExamples(r.examples) })
+  }, [active])
 
   const [withMedia, setWithMedia] = useState(false)
   const exportProject = async () => {
@@ -178,7 +181,7 @@ export function Workshop({ state, apply }: { state: StateView; apply: Apply }) {
     <>
       <div className="her-card">
         <h2>我的形象项目</h2>
-        <p className="her-muted">做一个你自己的她：选好她的样子、她住在哪些场景里，这里会把每一张图、每一段视频的提示词都写好，放进「文稿 / dsh-her 素材」里的一个文件夹。你用即梦、可灵、MiniMax、ComfyUI 这些工具生成，放回文件夹，再一键导入。</p>
+        <p className="her-muted">给新形象起个名字，再选外观和场景。工坊会把图片和视频的提示词写到「文稿 / dsh-her 素材」的项目文件夹。作品做好后，放回文件夹就能导入。</p>
         <div className="her-grid">
           {items.map(item => (
             <button key={item.project.id} className={`her-choice ${item.project.id === open ? 'on' : ''}`} onClick={() => choose(item)}>
@@ -188,8 +191,8 @@ export function Workshop({ state, apply }: { state: StateView; apply: Apply }) {
           ))}
         </div>
         <div className="her-row">
-          <input className="her-input" style={{ flex: 1, minWidth: 160 }} value={newName} placeholder="新形象的名字，比如：居家眼镜" onChange={e => setNewName(e.target.value)} />
-          <button className="her-btn" disabled={newName.trim() === ''} onClick={() => void create()}>新建</button>
+          <input className="her-input" aria-label="新形象的名字" style={{ flex: 1, minWidth: 160 }} value={newName} placeholder="新形象的名字" onChange={e => setNewName(e.target.value)} />
+          <button className="her-btn primary" disabled={newName.trim() === ''} onClick={() => void create()}>新建形象</button>
           <button className="her-btn" disabled={!desktopHere(state.body)} title={desktopHere(state.body) ? undefined : NEEDS_DESKTOP} onClick={() => void importProject()}>导入已有项目…</button>
         </div>
         {draft !== undefined && (

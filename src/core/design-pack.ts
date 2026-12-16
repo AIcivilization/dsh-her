@@ -6,6 +6,7 @@
  */
 
 import type { ZipEntry } from './zip.ts'
+import { MAX_PROMPT_CHARS, readmePrompts } from './design-prompts.ts'
 import { PIXEL_STYLES, wrapPixelCode, type PixelStyle } from './pixel.ts'
 
 export const DESIGN_FORMAT = 'dsh-her-design@1'
@@ -133,6 +134,7 @@ export function parseDesignManifest(raw: unknown): { manifest?: DesignManifest; 
 /** A design pack's files, sorted out. */
 export interface DesignPlan {
   manifest: DesignManifest
+  prompts?: string
   /** Materials by row: name (file name without its extension) → its file. */
   materials: Record<DesignRow, Array<{ name: string; file: string; data: Uint8Array }>>
   stage?: unknown
@@ -169,7 +171,17 @@ export function planDesign(entries: readonly ZipEntry[]): { plan?: DesignPlan; p
     if (!entry.name.startsWith(base) || entry === manifestEntry) continue
     const path = entry.name.slice(base.length)
     plan.bytes += entry.data.length
-    if (path === 'README.md') continue
+    if (/^(?:README\.md|(?:prompts|提示词)\.(?:md|txt))$/i.test(path)) {
+      const readme = /^README\.md$/i.test(path)
+      if (entry.data.length > 4 * MAX_PROMPT_CHARS) problems.push(`${path} 太大，未读取提示词`)
+      else {
+        const text = new TextDecoder().decode(entry.data).trim()
+        const prompts = readme ? readmePrompts(text) : text
+        if (prompts.length > MAX_PROMPT_CHARS) problems.push(`${path} 的提示词太长，未导入`)
+        else if (prompts && (!readme || !plan.prompts)) plan.prompts = prompts
+      }
+      continue
+    }
     const parts = path.split('/')
     if (parts[0] === 'library' && parts.length === 3 && (DESIGN_ROWS as readonly string[]).includes(parts[1]!) && MATERIAL.test(parts[2]!)) {
       plan.materials[parts[1] as DesignRow].push({ name: nameOf(parts[2]!), file: parts[2]!, data: entry.data })

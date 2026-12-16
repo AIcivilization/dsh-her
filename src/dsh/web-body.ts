@@ -218,11 +218,23 @@ export class WebBody {
     return packId !== undefined && listPacks(this.packsDir).find(p => p.packId === packId)?.layer === 'scene' ? packId : undefined
   }
 
-  /** Where she is in the page: what was chosen, as far as what she wears allows. */
+  /** Older overview switches only saved mode. They now mean the chat wallpaper, too.
+   * Keep the explicitly chosen web pet and the first-run stand-in for a bare web install. */
   place(): { place: WebPlace; scope: WebScope; canBackground: boolean } {
-    const { place, scope } = this.settings()
+    const { mode, place, scope } = this.settings()
     const canBackground = this.scenePack() !== undefined
-    return { place: place === 'background' && canBackground ? 'background' : 'pet', scope: scope === 'chat' ? 'chat' : 'page', canBackground }
+    const pet = place === 'pet' || (place === undefined && mode !== 'on' && !canBackground)
+    return { place: pet ? 'pet' : 'background', scope: scope === 'page' ? 'page' : 'chat', canBackground }
+  }
+
+  /** The overview's 在 dsh 中 control selects a scene, independently of the desktop switches. */
+  setChatBackground(on: boolean): void {
+    if (!on) {
+      this.mode = 'off'
+      return
+    }
+    this.saveSettings({ mode: 'on', place: 'background', scope: 'chat' })
+    this.reload()
   }
 
   /** Choose where she is in the page, and have the page load what that shows. */

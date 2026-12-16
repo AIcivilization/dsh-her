@@ -21,11 +21,16 @@ export const onChanging = (fn: (changing: Changing) => void): (() => void) => {
   return () => { if (listener === fn) listener = undefined }
 }
 
+/** A design installation or an explicit switch restarts the same character service. */
+export function changingCharacter(cid: string, name: string): void {
+  listener?.({ cid, name, at: Date.now() })
+}
+
 /** Choose another character from anywhere on the page; the message when it could not be done. */
 export async function switchCharacter(cid: string, name: string): Promise<string | undefined> {
   const result = await herApi.characterUse(cid)
   if (!result.ok) return result.message
-  listener?.({ cid, name, at: Date.now() })
+  changingCharacter(cid, name)
   return undefined
 }
 

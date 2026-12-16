@@ -7,9 +7,11 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { DESIGN_FORMAT, DESIGN_ROWS, freeName, planDesign, versionAtLeast, type DesignManifest, type DesignPlan, type DesignRow } from '../core/design-pack.ts'
+import { MAX_PROMPT_CHARS } from '../core/design-prompts.ts'
+import type { PixelStyle } from '../core/pixel.ts'
 import { invalidCharacter, saveCharacter, type Character } from '../core/character.ts'
 import { cleanIntro } from '../core/intro.ts'
 import { makeZip, readZip, type ZipEntry } from '../core/zip.ts'
@@ -17,9 +19,10 @@ import { parseStage, renameMaterial, type Stage } from '../pack/stage.ts'
 import type { Characters } from './characters.ts'
 import type { Library, LibraryRow } from './library.ts'
 import type { Skins } from './skins.ts'
-import type { Pixels } from './pixels.ts'
+import { Pixels } from './pixels.ts'
+import { backgroundFileOf, introFileOf } from './materials-move.ts'
 import { StageStore } from './stage-store.ts'
-import { writePlay } from './stage-play.ts'
+import { readPlay, writePlay } from './stage-play.ts'
 
 export interface DesignDepsDisk {
   home: string
@@ -45,6 +48,7 @@ export interface DesignDepsDisk {
 /** What the page shows before anything is put in. */
 export interface DesignPreview {
   token: string
+  prompts?: string
   manifest: Pick<DesignManifest, 'id' | 'name' | 'version' | 'author' | 'license' | 'homepage' | 'description' | 'engine'>
   cover?: string
   character?: { name: string; persona: string }
@@ -79,6 +83,8 @@ export interface DesignChoice {
 
 /** What came in from whom (for credits), in `<home>/designs.json`. */
 export interface InstalledDesign {
+  /** An installation, not the author's id: the same zip can be installed twice. */
+  key: string
   id: string
   name: string
   version: string
@@ -90,6 +96,17 @@ export interface InstalledDesign {
   character?: string
   skinId?: string
   materials: number
+  ownerCid?: string
+  intro?: { source: string; when: 'every' | 'daily' }
+  background?: { id: string; opacity?: number; look?: { style: PixelStyle } }
+  pixels?: number
+}
+
+/** Replace a small settings file only after the new contents have been written. */
+function writeText(file: string, text: string): void {
+  mkdirSync(join(file, '..'), { recursive: true })
+  writeFileSync(`${file}.tmp`, text)
+  renameSync(`${file}.tmp`, file)
 }
 
 const COVER_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
@@ -134,6 +151,7 @@ export class DesignPacks {
     const coverType = plan.cover === undefined ? undefined : COVER_TYPES[extname(plan.cover.file).toLowerCase()]
     return {
       token,
+      ...(plan.prompts ? { prompts: plan.prompts } : {}),
       manifest: { id: m.id, name: m.name, version: m.version, author: m.author, license: m.license, ...(m.homepage === undefined ? {} : { homepage: m.homepage }), ...(m.description === undefined ? {} : { description: m.description }), ...(m.engine === undefined ? {} : { engine: m.engine }) },
       ...(plan.cover !== undefined && coverType !== undefined && plan.cover.data.length <= 2 * 1024 * 1024 ? { cover: `data:${coverType};base64,${Buffer.from(plan.cover.data).toString('base64')}` } : {}),
       ...(m.character === undefined ? {} : { character: { name: m.character.name, persona: m.character.persona.slice(0, 200) } }),
@@ -176,7 +194,7 @@ export class DesignPacks {
       }
       return count
     }
-    const record: InstalledDesign = { id: m.id, name: m.name, version: m.version, author: m.author, license: m.license, ...(m.homepage === undefined ? {} : { homepage: m.homepage }), at: Date.now(), materials: 0 }
+    const record: InstalledDesign = { key: token, id: m.id, name: m.name, version: m.version, author: m.author, license: m.license, ...(m.homepage === undefined ? {} : { homepage: m.homepage }), at: Date.now(), materials: 0 }
     const withCharacter = choice.character && m.character !== undefined
     if (withCharacter) {
       const c = m.character!
@@ -212,24 +230,14 @@ export class DesignPacks {
       const { id, skipped } = skins.importFiles(plan.skinFiles, [m.id, m.name])
       record.skinId = id
       // The new character's skin is this one (皮肤跟着人物走).
-      if (record.cid !== undefined) {
-        const store = new StageStore(join(this.deps.charactersDir, record.cid))
-        const own = store.load().stage
-        if (own !== undefined) {
-          own.scenes[0]!.cells.skin = { use: [id] }
-          if (!own.rows.includes('skin')) own.rows = ['skin', ...own.rows]
-          store.save(own)
-        }
-      }
+      if (record.cid !== undefined) new StageStore(join(this.deps.charactersDir, record.cid)).setSkin(id, record.character)
       if (skipped.length > 0) notes.push(`皮肤里没收的文件：${skipped.join('、')}`)
-      if (choice.wearSkin) skins.use(id)
+      if (choice.wearSkin) {
+        skins.use(id)
+        if (record.cid === undefined || !choice.switchTo) new StageStore(this.deps.current().dir).setSkin(id)
+      }
     }
     // The opening clip is the new character's when she came too, else hers of now.
-    const setIntro = (source: string, when: 'every' | 'daily') => {
-      if (record.cid === undefined) return this.deps.setIntro(source, when)
-      const file = join(this.deps.charactersDir, record.cid, 'intro.json')
-      writeFileSync(file, `${JSON.stringify(cleanIntro({ ...this.deps.intro(), on: true, source, when, dsh: true }))}\n`)
-    }
     // 像素动画: each file once, whichever part asked for it.
     const pixelIds = new Map<string, string>()
     const pixel = (file: string): string | undefined => {
@@ -248,23 +256,36 @@ export class DesignPacks {
     }
     if (choice.pixels === true) for (const f of plan.pixelFiles) pixel(f.file)
     if (choice.intro && m.intro?.material !== undefined) {
-      record.materials += put('intro', m.intro.material)
+      const added = put('intro', m.intro.material)
+      record.materials += added
       const name = renamed.intro?.[m.intro.material] ?? m.intro.material
-      if (choice.setIntro && library.path('intro', name) !== undefined) setIntro(name, m.intro.when)
+      if (added) record.intro = { source: name, when: m.intro.when }
     }
     if (choice.intro && m.intro?.pixel !== undefined) {
       const id = pixel(m.intro.pixel)
-      if (id !== undefined && choice.setIntro) setIntro(`pixel:${id}`, m.intro.when)
+      if (id !== undefined) record.intro = { source: `pixel:${id}`, when: m.intro.when }
     }
+    if (record.intro && choice.setIntro) this.setIntro(record.cid, record.intro)
     if (choice.pixelBackground === true && m.background !== undefined) {
       const id = pixel(m.background.pixel)
       if (id !== undefined) {
-        this.deps.pixels.setBackground({ on: true, id, ...(m.background.opacity === undefined ? {} : { opacity: m.background.opacity }), ...(m.background.style === undefined ? {} : { look: { style: m.background.style } }) })
+        // Switching characters happens after apply(). Only the animation files
+        // are shared. Save this choice alongside the new character's intro.
+        const owner = record.cid === undefined ? this.deps.pixels : new Pixels(this.deps.home, backgroundFileOf(this.deps.home, record.cid))
+        record.background = { id, ...(m.background.opacity === undefined ? {} : { opacity: m.background.opacity }), ...(m.background.style === undefined ? {} : { look: { style: m.background.style } }) }
+        owner.setBackground({ on: true, ...record.background })
       }
     }
-    if (record.materials > 0) this.deps.examine()
+    if (pixelIds.size) record.pixels = pixelIds.size
+    if (!record.cid && !record.skinId && !record.materials && !record.pixels) throw new Error('没有可安装的内容，请至少选一项')
+    if (record.materials > 0) {
+      if (!record.cid) record.ownerCid = this.deps.current().cid
+      this.deps.examine()
+    }
     const list = this.installed()
-    writeFileSync(join(this.deps.home, 'designs.json'), `${JSON.stringify([record, ...list].slice(0, 200), null, 1)}\n`)
+    if (plan.prompts) writeText(this.promptFile(record), plan.prompts)
+    this.saveList([record, ...list])
+    if (!record.cid && ((record.skinId && choice.wearSkin) || (record.intro && choice.setIntro) || record.background)) this.select(record)
     rmSync(join(this.pending, `${token}.zip`), { force: true })
     return { record, notes }
   }
@@ -273,10 +294,116 @@ export class DesignPacks {
   installed(): InstalledDesign[] {
     try {
       const value = JSON.parse(readFileSync(join(this.deps.home, 'designs.json'), 'utf8')) as unknown
-      return Array.isArray(value) ? value.filter((d): d is InstalledDesign => typeof d === 'object' && d !== null && typeof (d as InstalledDesign).name === 'string') : []
+      if (!Array.isArray(value)) return []
+      return value.flatMap(d => {
+        if (!d || typeof d.name !== 'string' || typeof d.id !== 'string' || !Number.isSafeInteger(d.at)) return []
+        // Old installations already have an author id and a timestamp. No re-import required.
+        const key = d.key ?? `${d.id}-${d.at}`
+        return typeof key === 'string' && /^[\w-]{1,90}$/.test(key) ? [{ ...d, key }] : []
+      })
     } catch {
       return []
     }
+  }
+
+  private saveList(records: InstalledDesign[]): void {
+    writeText(join(this.deps.home, 'designs.json'), `${JSON.stringify(records, null, 1)}\n`)
+  }
+
+  private find(key: string, records = this.installed()): InstalledDesign {
+    const record = records.find(d => d.key === key)
+    if (!record) throw new Error('这个设计包已经不在列表里了')
+    return record
+  }
+
+  private promptFile(record: InstalledDesign): string {
+    return join(this.deps.home, 'design-prompts', `${record.key}.md`)
+  }
+
+  private prompts(record: InstalledDesign): string {
+    const path = this.promptFile(record)
+    return existsSync(path) ? readFileSync(path, 'utf8') : ''
+  }
+
+  savePrompts(key: string, text: string): void {
+    if (text.length > MAX_PROMPT_CHARS) throw new Error('提示词太长，请缩短后再保存')
+    writeText(this.promptFile(this.find(key)), text)
+  }
+
+  /** Character packs follow the character. A separate skin or intro can also be selected for her. */
+  private select(record: InstalledDesign): void {
+    const dir = record.cid ? join(this.deps.charactersDir, record.cid) : this.deps.current().dir
+    writeText(join(dir, 'active-design'), record.key)
+  }
+
+  private active(records: InstalledDesign[]): InstalledDesign | undefined {
+    const { dir, cid } = this.deps.current()
+    const file = join(dir, 'active-design')
+    const key = existsSync(file) ? readFileSync(file, 'utf8') : ''
+    const selected = records.find(d => d.key === key)
+    if (selected && !selected.cid && (!selected.skinId || selected.skinId === this.deps.skins.current())
+      && (!selected.intro || selected.intro.source === this.deps.intro().source)
+      && (!selected.background || selected.background.id === this.deps.pixels.background().id)) return selected
+    return records.find(d => d.cid === cid)
+  }
+
+  list() {
+    const installed = this.installed()
+    const active = this.active(installed)
+    return { installed, active: active?.key ?? null, prompts: active ? this.prompts(active) : '', exportable: this.exportable() }
+  }
+
+  private setIntro(cid: string | undefined, intro: NonNullable<InstalledDesign['intro']>): void {
+    if (!cid || cid === this.deps.current().cid) return this.deps.setIntro(intro.source, intro.when)
+    const file = introFileOf(this.deps.home, cid)
+    const saved = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
+    writeText(file, `${JSON.stringify(cleanIntro({ ...saved, ...intro, on: true, dsh: true }))}\n`)
+  }
+
+  /** Use the installed files and edited stage in place. The caller switches the live character last. */
+  use(key: string): InstalledDesign {
+    const record = this.find(key)
+    const { people, skins, pixels, current, charactersDir } = this.deps
+    const { cid, skinId, intro, background } = record
+    const switching = cid !== undefined && cid !== current().cid
+    if (cid && !people.list().some(c => c.cid === cid)) throw new Error('这个设计包的人物已移走，请重新导入设计包')
+    if (skinId && !skins.get(skinId)) throw new Error('这个设计包的皮肤已移走，请重新导入设计包')
+    if (intro) {
+      const library = switching ? this.deps.libraryOf(cid) : this.deps.library
+      if (intro.source.startsWith('pixel:')) {
+        if (!pixels.code(intro.source.slice(6))) throw new Error('开机用的像素动画已移走')
+      } else {
+        if (record.ownerCid && record.ownerCid !== current().cid) throw new Error('开机素材属于另一个人物，请先切回安装时的人物')
+        if (!library.path('intro', intro.source)) throw new Error('设计包的开机动画已移走')
+      }
+    }
+    if (background && !pixels.code(background.id)) throw new Error('背景用的像素动画已移走')
+    const dir = switching ? join(charactersDir, cid) : current().dir
+    const stage = new StageStore(dir)
+    if (skinId) {
+      stage.setSkin(skinId, record.character)
+      if (!switching) skins.use(skinId)
+    }
+    if (cid && stage.load().stage?.scenes.some(s => s.cells.avatar || s.cells.desktop || s.cells.pet)) {
+      const play = readPlay(dir)
+      if (!play.on) writePlay(dir, { ...play, on: true })
+    }
+    if (intro) this.setIntro(cid, intro)
+    if (background) {
+      const owner = switching ? new Pixels(this.deps.home, backgroundFileOf(this.deps.home, cid)) : pixels
+      owner.setBackground({ on: true, ...background })
+    }
+    this.select(record)
+    return record
+  }
+
+  /** Only the pack entry and its prompt sheet are retired. Imported assets may now be shared. */
+  remove(key: string): void {
+    const list = this.installed()
+    const record = this.find(key, list)
+    writeText(join(this.deps.home, 'designs', '.removed', `${record.key}.json`), JSON.stringify({ ...record, prompts: this.prompts(record) }))
+    this.saveList(list.filter(d => d.key !== key))
+    rmSync(this.promptFile(record), { force: true })
   }
 
   /** What the character of now could go out with, for the page's choices. */
@@ -325,7 +452,7 @@ export class DesignPacks {
   }
 
   /** A design pack of the character of now, with the parts chosen. */
-  export(options: { parts: ReadonlySet<'character' | 'stage' | 'sheet' | 'skin' | 'intro'>; id: string; name: string; author: string; version: string; license: string; description?: string; homepage?: string }): { zip: Uint8Array; skipped: string[] } {
+  export(options: { parts: ReadonlySet<'character' | 'stage' | 'sheet' | 'skin' | 'intro' | 'prompts'>; id: string; name: string; author: string; version: string; license: string; description?: string; homepage?: string }): { zip: Uint8Array; skipped: string[] } {
     const { character, dir } = this.deps.current()
     const id = options.id.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'my-design'
     if (id.length < 2) throw new Error('id 太短')
@@ -381,6 +508,11 @@ export class DesignPacks {
       }
     }
     if (manifest.character === undefined && manifest.stage === undefined && manifest.skin === undefined && manifest.intro === undefined && !files.some(f => f.name.includes('/library/'))) throw new Error('没有可以导出的东西')
+    if (options.parts.has('prompts')) {
+      const record = this.active(this.installed())
+      const text = record && this.prompts(record)
+      if (text) add('prompts.md', text)
+    }
     files.unshift({ name: `${id}/design.json`, data: new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`) })
     const bytes = files.reduce((n, f) => n + f.data.length, 0)
     if (bytes > 500 * 1024 * 1024) throw new Error(`太大了（${Math.round(bytes / 1024 / 1024)} MB，设计包最多 500 MB）`)

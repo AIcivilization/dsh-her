@@ -13,6 +13,8 @@ import { herApi, type PixelsView, type SkinsView, type StageView, type StateView
 import type { Apply } from './parts.tsx'
 import { uploadFiles, type UploadProgress } from './upload.ts'
 import { CopyButton, guideSettings } from './MaterialGuide.tsx'
+import { PromptText } from './PackPrompts.tsx'
+import { designPrompts, promptsForMaterial, type DesignPrompt } from '../core/design-prompts.ts'
 import { Loop, introOf } from './Overview.tsx'
 import { showIntro } from './intro-show.ts'
 import { addCustom, CUSTOM_KINDS, customScenes, filled, guideFor, isMoment, momentOf, MOMENTS, moveCustom, NOT_YET, ROW_MOMENTS, toMap, type MapRow } from '../pack/design-map.ts'
@@ -27,10 +29,10 @@ type Section = 'stage' | 'library' | 'guide' | 'skin' | 'pixels' | 'look' | 'wor
 type Row = 'avatar' | 'pet' | 'desktop' | 'intro' | 'background' | 'skin'
 const ROWS: Array<{ id: Row; name: string; about: string }> = [
   { id: 'avatar', name: 'dsh 头像', about: '站在 dsh 对话框上沿的小她' },
-  { id: 'pet', name: '桌宠', about: '浮在桌面上、网页里的她，背景透明' },
-  { id: 'desktop', name: '壁纸', about: '铺满屏幕、在所有窗口后面' },
+  { id: 'pet', name: '桌宠', about: '浮在桌面上的她，背景透明' },
+  { id: 'desktop', name: '壁纸', about: '桌面壁纸和 dsh 对话背景共用的场景，开关各自独立' },
   { id: 'intro', name: '开机', about: '她出场时播一遍' },
-  { id: 'background', name: '对话背景', about: 'dsh 对话后面很淡的一层像素动画' },
+  { id: 'background', name: '像素背景', about: '叠在 dsh 对话背景上的像素动画' },
   { id: 'skin', name: '皮肤', about: '整个 dsh 的样子' },
 ]
 const isLibraryRow = (row: Row): row is 'avatar' | 'pet' | 'desktop' => row === 'avatar' || row === 'pet' || row === 'desktop'
@@ -54,7 +56,8 @@ const fresh = (kind: WhenKind): When => {
   }
 }
 
-export function DesignMap({ state, apply, go, compact = false }: { state: StateView; apply: Apply; go: (section: Section) => void; compact?: boolean }) {
+export function DesignMap({ state, apply, go, compact = false, prompts = '' }: { state: StateView; apply: Apply; go: (section: Section) => void; compact?: boolean; prompts?: string }) {
+  const entries = useMemo(() => designPrompts(prompts), [prompts])
   const [view, setView] = useState<StageView>()
   const [pixels, setPixels] = useState<PixelsView>()
   const [skins, setSkins] = useState<SkinsView>()
@@ -220,7 +223,7 @@ export function DesignMap({ state, apply, go, compact = false }: { state: StateV
 
       <div ref={panel}>
         {opened !== undefined && isLibraryRow(opened.row) && (
-          <CellPanel key={`${opened.row}:${opened.scene}`} cid={state.cid} view={view} row={opened.row} scene={map.scenes.find(s => s.id === opened.scene)!}
+          <CellPanel key={`${opened.row}:${opened.scene}`} cid={state.cid} view={view} row={opened.row} prompts={entries} scene={map.scenes.find(s => s.id === opened.scene)!}
             onCell={cell => void setCell(opened.scene, opened.row, cell)} onView={setView} onClose={() => setOpen(undefined)} onGuide={() => go('guide')} />
         )}
         {opened?.row === 'intro' && (
@@ -244,12 +247,14 @@ export function DesignMap({ state, apply, go, compact = false }: { state: StateV
                 <label className="her-muted"><input type="checkbox" checked={intro.dsh} onChange={e => void herApi.introSet({ dsh: e.target.checked }).then(() => load())} /> 打开 dsh 网页时也播</label>
               </div>
             </div>
+            <MaterialPrompts entries={entries} names={[clip.pixel ? nameOfPixel(clip.pixel).split('（')[0]! : intro.source]} />
             <GuideBits cid={state.cid} ids={guideFor('intro', 'base')} onGuide={() => go('guide')} />
             <p className="her-faint">开机视频传到这里：<button className="her-btn small" onClick={() => go('skin')}>去皮肤页传</button>；用代码画的：<button className="her-btn small" onClick={() => go('pixels')}>去像素动画</button></p>
           </Panel>
         )}
         {opened?.row === 'background' && (
-          <Panel title="对话背景" onClose={() => setOpen(undefined)}>
+          <Panel title="像素背景" onClose={() => setOpen(undefined)}>
+            <MaterialPrompts entries={entries} names={[nameOfPixel(bg.id).split('（')[0]!]} />
             <p className="her-muted">dsh 对话后面很淡的一层像素动画，不挡点击；{bg.on ? `浓度 ${Math.round(bg.opacity * 100)}%` : '现在关着'}。什么时候播、浓淡、画法在「像素动画」页细调。</p>
             <div className="her-map-intro">
               <div className="her-ov-stage her-ov-chat"><Loop id={bg.id} look={bg.look} opacity={bg.opacity} /><div className="her-ov-lines" aria-hidden="true"><i /><i className="me" /><i /><i className="short" /></div></div>
@@ -265,6 +270,7 @@ export function DesignMap({ state, apply, go, compact = false }: { state: StateV
         {opened?.row === 'skin' && (
           <Panel title="皮肤" onClose={() => setOpen(undefined)}>
             <p className="her-muted">现在是「{state.skin ?? 'dsh 原样'}」。换整个 dsh 的颜色、字体和背景图，在皮肤页选或者做一套。</p>
+            <MaterialPrompts entries={entries} names={state.skin ? [state.skin] : []} />
             <GuideBits cid={state.cid} ids={guideFor('skin', 'base')} onGuide={() => go('guide')} />
             <button className="her-btn" onClick={() => go('skin')}>去皮肤页</button>
           </Panel>
@@ -312,7 +318,7 @@ function GuideBits({ cid, ids, onGuide }: { cid: string; ids: string[]; onGuide:
   if (items.length === 0) return <p className="her-faint">这一格素材指南里没有专门的一条：照着同一行"平时"的做法，换成这个时刻的动作。<button className="her-btn small" onClick={onGuide}>看素材指南</button></p>
   return (
     <details className="her-more her-map-guide" open={items.length === 1}>
-      <summary>怎么做（{items.map(i => adapt(i.title, style)).join('、')}）</summary>
+      <summary>素材指南模板（{items.map(i => adapt(i.title, style)).join('、')}）</summary>
       {items.map(item => {
         const prompt = promptFor(item, who, purpose, style)
         return (
@@ -329,7 +335,20 @@ function GuideBits({ cid, ids, onGuide }: { cid: string; ids: string[]; onGuide:
   )
 }
 
-function CellPanel({ cid, view, row, scene, onCell, onView, onClose, onGuide }: { cid: string; view: StageView; row: 'avatar' | 'pet' | 'desktop'; scene: Scene; onCell: (cell: Cell | undefined) => void; onView: (view: StageView) => void; onClose: () => void; onGuide: () => void }) {
+function MaterialPrompts({ entries, names }: { entries: DesignPrompt[]; names: string[] }) {
+  const matches = names.flatMap(name => promptsForMaterial(entries, name))
+  return matches.length === 0 ? null : (
+    <details className="her-more her-map-guide" open>
+      <summary>当前设计包提示词</summary>
+      {matches.map((entry, i) => <div className="her-map-guide-item" key={i}>
+        <b>{[entry.group, entry.title].filter(Boolean).join(' · ')}</b>
+        <PromptText text={entry.text} />
+      </div>)}
+    </details>
+  )
+}
+
+function CellPanel({ cid, view, row, scene, prompts, onCell, onView, onClose, onGuide }: { cid: string; view: StageView; row: 'avatar' | 'pet' | 'desktop'; scene: Scene; prompts: DesignPrompt[]; onCell: (cell: Cell | undefined) => void; onView: (view: StageView) => void; onClose: () => void; onGuide: () => void }) {
   const [progress, setProgress] = useState<UploadProgress>()
   const [error, setError] = useState<string>()
   const [keying, setKeying] = useState<string>()
@@ -410,6 +429,7 @@ function CellPanel({ cid, view, row, scene, onCell, onView, onClose, onGuide }: 
         )}
       </div>
       {error !== undefined && <p className="her-danger">{error}</p>}
+      <MaterialPrompts entries={prompts} names={used.map(u => find(u)?.name ?? u)} />
       <GuideBits cid={cid} ids={guideFor(row, scene.id)} onGuide={onGuide} />
     </Panel>
   )

@@ -21,7 +21,7 @@ import type { AvatarView } from '../dsh/api.ts'
 import type { FloatHost } from './web-bridge.ts'
 import { TalkBar } from '../../body/renderer/talk-bar.ts'
 import { wearSaved } from './skin-wear.ts'
-import { wearPixelBackground } from './pixel-bg.ts'
+import { CHAT_COLUMN, CONVERSATION, wearPixelBackground } from './pixel-bg.ts'
 import { showIntro } from './intro-show.ts'
 import { herApi } from './api.ts'
 import type { WebIntro } from '../dsh/api.ts'
@@ -38,7 +38,7 @@ type Pos = { right: number; bottom: number }
 type Place = 'pet' | 'background'
 type Scope = 'page' | 'chat'
 
-const CHAT_COLUMN = '[class*="_centerCol"]'
+const CHAT = `${CHAT_COLUMN} ${CONVERSATION}`
 const AVATAR_SIZE = 80
 /** As far in from the chat box's right edge as other apps' mascots sit. */
 const AVATAR_INSET = 42
@@ -64,12 +64,18 @@ function chatBox(): Element | undefined {
 type Veil = { dim: number; blur: number }
 const DEFAULT_VEIL: Veil = { dim: 45, blur: 0 }
 const soft = (blur: number) => (blur > 0 ? `-webkit-backdrop-filter: blur(${blur}px); backdrop-filter: blur(${blur}px);` : '')
-const backgroundStyle = (scope: Scope, veil: Veil) => `
-body { --her-base: var(--dsw-alias-bg-base); }
+// Only the ancestors of the conversation need to let the scene through.
+// Keep the original theme tokens for the sidebar, composer and other panels.
+const backgroundStyle = (scope: Scope, veil: Veil) => scope === 'chat' ? `
+#root:has(${CHAT}) { position: relative; z-index: 1; }
+#root:has(${CHAT}), #root :has(${CHAT}), #root ${CHAT_COLUMN}:has(${CONVERSATION}), #root ${CHAT_COLUMN} :has(${CONVERSATION}) { background: transparent !important; }
+#root ${CHAT} { background: color-mix(in srgb, var(--her-chat-base, var(--dsw-alias-bg-base, Canvas)) ${veil.dim}%, transparent) !important; ${soft(veil.blur)} }
+#root ${CHAT} [data-home-whale] { visibility: hidden !important; }` : `
+body { --her-base: var(--her-chat-base, var(--dsw-alias-bg-base, Canvas)); }
 #root { position: relative; z-index: 1; --dsw-alias-bg-base: transparent; --dsh-boot-bg: transparent; }
 ${CHAT_COLUMN} { background: color-mix(in srgb, var(--her-base) ${veil.dim}%, transparent); ${soft(veil.blur)} }
-${scope === 'chat' ? '' : `[class*="_sidebarCol"] { background: color-mix(in srgb, var(--her-base) ${Math.min(96, veil.dim + 17)}%, transparent) !important; ${soft(veil.blur)} }
-[class*="_sidebarCol"] > *, [class*="_sidebarCol"] > * > * { background: transparent !important; }`}`
+[class*="_sidebarCol"] { background: color-mix(in srgb, var(--her-base) ${Math.min(96, veil.dim + 17)}%, transparent) !important; ${soft(veil.blur)} }
+[class*="_sidebarCol"] > *, [class*="_sidebarCol"] > * > * { background: transparent !important; }`
 
 function stored<T>(key: string, fallback: T): T {
   try {
@@ -104,6 +110,8 @@ export function mountWebFloat(): () => void {
   let pos = stored<Pos>(POS_KEY, DEFAULT_POS)
   let size = { width: 300, height: 490 }
   let shown = false
+  let cid: string | undefined
+  let canBackground = true
   /** Her small picture on the chat box: a place of its own, there whether or not she floats on this page. */
   let pillOn = false
   let veil: Veil = DEFAULT_VEIL
@@ -113,7 +121,6 @@ export function mountWebFloat(): () => void {
   let style: HTMLStyleElement | undefined
   let avatar: AvatarView | undefined
   let avatarVideo: HTMLVideoElement | undefined
-  let pillTimer: ReturnType<typeof setInterval> | undefined
   let focus = false
   let lastInput = Date.now()
   const post = (path: string, body: unknown) => fetch(`/api/dsh-her${path}`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -130,7 +137,7 @@ export function mountWebFloat(): () => void {
     if (wasStill) reportPresence()
   }
   const background = () => wanted === 'background'
-  const chatColumn = () => (scope === 'chat' ? document.querySelector(CHAT_COLUMN) ?? undefined : undefined)
+  const conversation = () => scope === 'chat' ? document.querySelector(CHAT) : null
 
   const guest = () => {
     try {
@@ -143,10 +150,14 @@ export function mountWebFloat(): () => void {
   const place = () => {
     if (frame === undefined) return
     if (background()) {
-      const box = chatColumn()?.getBoundingClientRect()
+      const box = conversation()?.getBoundingClientRect()
+      // Keep the voice connection alive across navigation. Never expand a missing chat to the whole window.
+      frame.style.visibility = !canBackground || (scope === 'chat' && !box?.width) ? 'hidden' : ''
+      if (frame.style.visibility === 'hidden') return
       Object.assign(frame.style, { left: `${box?.left ?? 0}px`, top: `${box?.top ?? 0}px`, right: '', bottom: '', width: box === undefined ? '100vw' : `${box.width}px`, height: box === undefined ? '100vh' : `${box.height}px` })
       return
     }
+    frame.style.visibility = ''
     frame.style.left = ''
     frame.style.top = ''
     // Always wholly on screen: a place saved on a wide screen must not lose her on a narrow one.
@@ -452,7 +463,7 @@ export function mountWebFloat(): () => void {
     if (frame === undefined) return
     frame.style.zIndex = background() ? '0' : '1000'
     if (background()) frame.style.pointerEvents = 'none'
-    const css = background() ? backgroundStyle(scope, veil) : undefined
+    const css = background() && canBackground ? backgroundStyle(scope, veil) : undefined
     if (css === undefined) {
       style?.remove()
       style = undefined
@@ -461,8 +472,8 @@ export function mountWebFloat(): () => void {
       style.textContent = css
     }
     column.disconnect()
-    const seen = chatColumn()
-    if (background() && seen !== undefined) column.observe(seen)
+    const seen = conversation()
+    if (background() && seen !== null) column.observe(seen)
     place()
   }
 
@@ -470,7 +481,6 @@ export function mountWebFloat(): () => void {
     if (!on) {
       pill?.remove()
       pill = undefined
-      clearInterval(pillTimer)
       return
     }
     if (pill === undefined) {
@@ -482,7 +492,6 @@ export function mountWebFloat(): () => void {
         else closeBar()
       }
       document.body.appendChild(pill)
-      pillTimer = setInterval(placePill, PLACE_EVERY_MS)
     }
     drawPill()
     placePill()
@@ -591,7 +600,7 @@ export function mountWebFloat(): () => void {
     if (document.hidden) return
     try {
       const res = await fetch('/api/dsh-her/web/status', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ screen: { w: screen.width, h: screen.height, scale: devicePixelRatio }, remote: isRemotePage(location.protocol, location.hostname) }) })
-      const value = await res.json() as { ok: boolean; chat?: boolean; show?: boolean; pill?: boolean; veil?: Veil; place?: Place; scope?: Scope; avatar?: AvatarView; focus?: boolean; open?: string; page?: SettingsPage; skin?: { id: string; rev: number }; intro?: WebIntro; pixelBg?: PixelBackground }
+      const value = await res.json() as { ok: boolean; cid?: string; canBackground?: boolean; chat?: boolean; show?: boolean; pill?: boolean; veil?: Veil; place?: Place; scope?: Scope; avatar?: AvatarView; focus?: boolean; open?: string; page?: SettingsPage; skin?: { id: string; rev: number }; intro?: WebIntro; pixelBg?: PixelBackground }
       if (value.ok) {
         void wearSaved(value.skin)
         wearPixelBackground(value.pixelBg)
@@ -604,6 +613,10 @@ export function mountWebFloat(): () => void {
         // "纯聊模式" from the desktop's menu.
         if (value.chat === true) openChat()
         shown = value.show === true
+        // Switching characters restarts the server. Its new SSE stream cannot reload the old renderer.
+        if (cid !== undefined && value.cid !== cid && frame !== undefined) frame.src = '/api/dsh-her/web/page'
+        cid = value.cid
+        canBackground = value.canBackground !== false
         // A brain from before the places were separate: the picture goes with her, as it did.
         pillOn = value.pill ?? shown
         if (value.veil !== undefined && veilTimer === undefined) veil = value.veil
@@ -641,6 +654,10 @@ export function mountWebFloat(): () => void {
   window.addEventListener('resize', place)
   document.addEventListener('visibilitychange', onVisibility)
   const timer = setInterval(() => void sync(), STATUS_EVERY_MS)
+  const placeTimer = setInterval(() => {
+    placePill()
+    if (background() && scope === 'chat') place()
+  }, PLACE_EVERY_MS)
   const presenceTimer = setInterval(reportPresence, PRESENCE_EVERY_MS)
   // dsh opened at …#her-chat (a phone's home-screen shortcut, say): straight into 纯聊模式, once she is known.
   const onHash = () => { if (location.hash === '#her-chat') openChat() }
@@ -652,7 +669,7 @@ export function mountWebFloat(): () => void {
     window.removeEventListener('hashchange', onHash)
     clearInterval(timer)
     clearInterval(presenceTimer)
-    clearInterval(pillTimer)
+    clearInterval(placeTimer)
     window.removeEventListener('mousemove', noteInput)
     window.removeEventListener('wheel', noteInput)
     column.disconnect()

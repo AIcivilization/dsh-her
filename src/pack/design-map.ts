@@ -172,11 +172,13 @@ export function guideFor(row: string, moment: string): string[] {
     'avatar:m-touched': ['avatar-touch'],
     'avatar:m-hello': ['avatar-hello'],
     'avatar:m-night': ['avatar-sleepy'],
+    'avatar:m-away': ['avatar-away'],
     'desktop:base': ['desktop-still', 'desktop-day'],
     'desktop:m-night': ['desktop-night'],
     'desktop:m-away': ['desktop-away'],
     'pet:base': ['pet-still', 'pet-idle', 'pet-move'],
     'pet:m-night': ['pet-sleep'],
+    'pet:m-away': ['pet-away'],
     'intro:base': ['intro'],
     'skin:base': ['skin-bg'],
   }

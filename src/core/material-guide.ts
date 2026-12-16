@@ -104,9 +104,9 @@ const TEMPLATES: Record<GuideStyle, Template> = {
       '写实真人摄影，商业级Cosplay角色设定图，展示一位身材高挑修长的成年亚洲女性coser，扮演蓝色鲸鱼娘。她约二十三岁，身高约 172 厘米，九头身比例，肩颈线条优美，腰线高而纤细，双腿修长笔直，体态挺拔。',
       '她戴一顶及腰的银白色长假发，发丝顺滑有光泽，发尾挑染成透亮的浅海蓝；侧分刘海轻盈，脸侧垂下两缕细长鬓发；左耳前编一条细三股辫，辫尾系一颗真珍珠。',
       '鹅蛋脸，五官精致立体；戴浅海青绿色美瞳；妆容清透有高级感：细腻的底妆，眼尾一抹浅蓝珠光眼影，下眼睑点几颗细闪，蜜桃色唇釉；神情温柔明亮。',
-      '头顶右侧斜戴一枚银色金属镂空的鲸鱼尾巴发饰，两片尾鳍向上扬起，镶一排小珍珠和海蓝色水钻，尾端垂下两条短珍珠流苏，做工精细。',
+      '左侧头顶（正视图画面右侧，与侧辫同侧）斜戴一枚银蓝色鲸鱼尾巴发饰，两片尾鳍向上扬起，尾端垂下两条短珍珠流苏。',
       '她穿一条以海浪为灵感的定制礼裙。上身是贴身剪裁的珍珠白真丝缎面立领无袖上衣，领口一圈银线手工刺绣的细浪纹，胸前一列贝母扣；双肩披一层深海蓝欧根纱短披肩，边缘做成微微卷起的浪花形。腰间一条银色细链腰带，正中一枚贝壳扣，收出纤细的腰身。',
-      '裙子是前短后长的不对称剪裁：前摆到膝盖上方，后摆垂到脚踝；多层欧根纱叠成，颜色从腰部的珍珠白一层层过渡到雾蓝、海蓝、深海蓝；裙摆边缘手缝细碎的银色亮片，在灯光下像海面波光。裙子正面左下方用银蓝色丝线刺绣 DeepSeek 的蓝色小鲸鱼标志，约掌心大，清晰醒目。',
+      '前短后长的多层欧根纱裙从膝上垂至身后脚踝，珍珠白渐变为雾蓝、海蓝和深海蓝，银色亮片勾边。裙子右前侧（正视图画面左侧）仅有一枚掌心大的 DeepSeek 蓝色小鲸鱼刺绣。',
       '腿上是近乎透明的浅肤色薄丝袜，脚穿银白色细带高跟凉鞋，脚踝绑带上缀一颗小珍珠。',
       '脖子上一条细珍珠颈链，正中垂着一颗半透明的海玻璃水滴吊坠；两耳各一颗小巧的银色鲸尾耳坠；左手腕一串细银链手链。',
       '腰后装着一条修长的深海蓝色鲸鱼尾巴道具，外层是带柔和光泽的弹力缎面，内有支撑，自然弯出优雅的弧线，长到小腿；尾巴腹面浅蓝色，缝着几道平行的白色细条纹；末端两片宽大的尾鳍，鳍缘是渐变的半透明浅青色硬纱。',
@@ -272,6 +272,41 @@ const STILL_CAMERA = '固定机位，镜头完全不动，不推拉、不摇移�
 const LOOP = '动作结束时回到和开头一模一样的姿势和表情，可以无缝循环。'
 const GREEN = '背景是纯绿色（#00B140），完全均匀，没有地面、阴影、渐变和任何物体。'
 
+// The chat figure is rendered at about 80 px. Its silhouette should make the
+// action clear even without a voice. Keep the same resting pose across cuts.
+const REAL_AVATAR_ACTIONS: Record<string, string> = {
+  'avatar-idle': '双手放松，闭口呼吸。眼皮缓缓合上再睁开，肩膀轻轻放下，尾鳍晚半拍摆回。',
+  'avatar-listen': '闭口微微前倾，右手拢到耳边，尾巴安静下来。轻点头，再抬眼看向对方。',
+  'avatar-think': '一手托住手肘，另一手食指抵着下巴，视线移向斜上方。尾尖缓缓画弧，想到答案时轻抬食指。',
+  'avatar-speak': '看向镜头，一手摊开。交替使用闭唇、小圆口和开口微笑，短暂停顿时合唇，收手前轻点一下头。',
+  'avatar-touch': '前半秒马上眯眼缩肩，尾鳍翘起，双手捧脸笑，再悄悄睁开一只眼。不要画出外来的手。',
+  'avatar-hello': '眼睛一亮，右手向外挥两下。接着双腕相触，掌心朝上，在下巴下方张开成鲸尾形，笑着放下手。',
+  'avatar-sleepy': '眼皮渐沉，揉揉右眼，打一个小哈欠，双手合在脸侧打盹。尾鳍随之垂下，再缓缓睁眼。',
+}
+
+function realWhalePrompt(item: GuideItem): string {
+  const action = REAL_AVATAR_ACTIONS[item.id]
+  if (action !== undefined) {
+    return `同一张闭口站姿图作首尾帧。${STILL_CAMERA}\n${Q}，脚底位置和人物大小固定。${action}\n${LOOP}动作自然收回，禁止用叠化或倒放拼接首尾。${GREEN}${NO_TEXT}不要声音。`
+  }
+  if (item.id === 'avatar-still') {
+    return `以三视图为造型参考，制作同一角色的${Q}。正面站着，全身占画面高度约八成，鞋底距底边约 5%，左右留空，头饰与尾鳍完整入镜。双手自然下垂，闭口浅笑，目视前方。正方形 1:1。${GREEN}${NO_TEXT}`
+  }
+  if (item.id === 'desktop-night') {
+    return `首尾帧使用同一张夜景图。${STILL_CAMERA}\n沿用白天的窗框、海平线和右侧托腮坐姿，左侧保留干净的深蓝天空。月亮位置固定，海面上细碎的银色倒影缓缓起伏，远处两点船灯，右侧一盏小灯映暖侧脸。她偶尔眨眼，发梢轻动，整段保持低亮度。\n${LOOP}${NO_TEXT}不要声音。`
+  }
+  if (item.id === 'desktop-play') {
+    return `首尾帧使用同一张海边书店的场景图。${STILL_CAMERA}\n她在画面右侧的窗前读一本深蓝封面的航海故事集。听见风铃，她从书页间抬眼望向海面，微笑，低头接着读。蓝缎带书签随风轻轻摆动，左侧是干净的海天与窗框。\n${LOOP}${NO_TEXT}不要声音。`
+  }
+  if (item.id === 'pet-move') {
+    return `首尾帧用同一张全身站姿图。${STILL_CAMERA}\n双脚不动，左手指尖沿左侧辫轻轻滑到辫尾的珍珠，垂眼一笑，再松手。珍珠晃一下停住，尾鳍慢半拍归位。手始终低于脸颊，不穿过发丝或披肩。\n${LOOP}${GREEN}${NO_TEXT}不要声音。`
+  }
+  if (item.id === 'pet-sleep') {
+    return `首尾帧用同一张抱膝坐睡全身图。${STILL_CAMERA}\n她闭眼伏在交叠的前臂上，手臂松松环住膝盖。八秒里安静地呼吸两次，肩背略微起伏，侧辫跟着垂落。膝盖、手腕和鞋尖位置固定，尾鳍围在脚边。全程保持坐姿，不睁眼。\n${LOOP}${GREEN}${NO_TEXT}不要声音。`
+  }
+  return item.prompt
+}
+
 export const GUIDE: GuideItem[] = [
   // ── base ────────────────────────────────────────────────────────────
   {
@@ -387,6 +422,14 @@ export const GUIDE: GuideItem[] = [
     prompt: `首帧和尾帧是同一张图。${STILL_CAMERA}\n\n画面里是${Q}。她困了：打一个小小的哈欠，用手背揉揉眼睛，站着头一点一点地打瞌睡，〔尾巴也耷拉下来，〕又努力睁开眼。\n${LOOP}${GREEN}${NO_TEXT}`,
     upload: '素材库 → 头像，名字如「困了」，然后点「抠掉背景」。', stage: '编排 → 加一个场景，时机选「时间段」，填 23-6。',
   },
+  {
+    id: 'avatar-away', group: 'avatar', title: '头像·你不在', where: '离开一阵子后，对话框上的小人自己玩一会儿。', tool: '图生视频',
+    size: '512×512（正方形 1:1）', format: 'MP4（纯绿背景）→ 抠掉背景', length: '6 秒，循环',
+    rules: ['脚底固定，动作收在画面内。', '气泡升起时避开眼睛，结束前消失。'],
+    how: '用同一张闭口、手放下的 Q 版站姿图作首帧和尾帧。',
+    prompt: `首尾帧使用同一张图。${STILL_CAMERA}\n${Q}站在原地，低头捧起一颗浅蓝色小气泡，轻轻吹向耳侧，目光跟着气泡抬起。气泡破开后，她放下双手微笑〔，尾巴轻摆一下〕。\n${LOOP}${GREEN}${NO_TEXT}不要声音。`,
+    upload: '设计图 → dsh 头像 → 你不在，上传后抠掉背景。',
+  },
   // ── desktop ─────────────────────────────────────────────────────────
   {
     id: 'desktop-still', group: 'desktop', title: '桌面·场景图', where: '铺满整个屏幕的壁纸位置；也是下面桌面视频的首尾帧。只传这张图也行：她就是一张会呼吸的壁纸。', tool: '生图',
@@ -461,6 +504,14 @@ export const GUIDE: GuideItem[] = [
     prompt: `首帧和尾帧是同一张图。${STILL_CAMERA}\n\n她坐在地上抱着膝盖睡着了：肩膀随着呼吸慢慢起伏，头轻轻点一下〔，尾巴偶尔动一动〕。非常安静。\n${LOOP}${GREEN}${NO_TEXT}不要声音。`,
     upload: '素材库 → 宠物，名字如「睡着」，然后点「抠掉背景」。', stage: '编排 → 「夜晚」那个场景的宠物格子。',
   },
+  {
+    id: 'pet-away', group: 'pet', title: '宠物·你不在', where: '离开一阵子后，浮在桌面上的她在看书。', tool: '图生视频',
+    size: '1080×1920 或 720×1280（竖版 9:16）', format: 'MP4（纯绿背景）→ 抠掉背景', length: '8 秒，循环',
+    rules: ['坐姿全身，书页、手指、鞋尖〔和尾鳍〕都留在画面内。', '书本位置固定，书页上没有可读的字。'],
+    how: '先参考三视图做一张坐着读书的绿幕全身图，再用这张图作首尾帧。',
+    prompt: `首尾帧使用同一张图。${STILL_CAMERA}\n她安静地坐着，双手捧着深蓝色硬壳书，目光沿着一行字缓缓移动，眨眼，再低头看下一行。书签轻轻晃动〔，尾鳍安静地搭在脚边〕。全身入镜，书页保持摊开，不翻页。\n${LOOP}${GREEN}${NO_TEXT}不要声音。`,
+    upload: '设计图 → 桌宠 → 你不在，上传后抠掉背景。',
+  },
   // ── intro ───────────────────────────────────────────────────────────
   {
     id: 'intro', group: 'intro', title: '开机动画', where: '她出场时在屏幕中间播一次（约占屏幕一半大），播完自己消失。', tool: '图生视频',
@@ -525,7 +576,12 @@ export function promptFor(item: GuideItem, who: string, purpose = true, style: G
   const ours = templateOf(who, style)
   const must = item.noHer === true || ours === undefined || !TEMPLATES[ours].whale ? [] : [MUST]
   const clip = item.tool === '图生视频' ? TEMPLATES[style].clip : undefined
-  return [...(purpose ? [purposeLine(who, style)] : []), fillPrompt(item.prompt, who, style), ...(clip === undefined ? [] : [clip]), ...must, size].join('\n')
+  const real = style === 'real' && ours === 'real' && item.noHer !== true
+  const prompt = real ? realWhalePrompt(item).replace(NO_TEXT, '除原有裙摆刺绣外，没有任何文字、字幕、水印或额外标志。') : item.prompt
+  const continuity = real ? [
+    '正面时侧辫与鲸尾发饰都在画面右侧，贝壳腰扣居中，鲸标只在画面左侧的裙摆上。沿用参考图的左右方向，禁止镜像。被遮挡或不在取景范围内的细节不补画到其他位置。',
+  ] : []
+  return [...(purpose ? [purposeLine(who, style)] : []), fillPrompt(prompt, who, style), ...(clip === undefined ? [] : [clip]), ...must, ...continuity, size].join('\n')
 }
 
 /** The whole guide as a document (docs/素材规格与提示词.md). */

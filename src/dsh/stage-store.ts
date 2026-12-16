@@ -6,7 +6,7 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { parseStage, type Stage } from '../pack/stage.ts'
+import { emptyStage, parseStage, type Stage } from '../pack/stage.ts'
 
 export const KEEP_VERSIONS = 20
 
@@ -44,6 +44,18 @@ export class StageStore {
       return { problems: [`编排文件读不了：${(error as Error).message}`] }
     }
     return parseStage(raw)
+  }
+
+  /** The skin follows the character, even for a character pack without a stage. */
+  setSkin(id: string | undefined, createFor?: string): void {
+    const stage = !this.exists && createFor !== undefined ? emptyStage(createFor) : this.load().stage
+    if (stage === undefined) return
+    const base = stage.scenes[0]!
+    const mark = id ?? 'none'
+    if (base.cells.skin?.use[0] === mark) return
+    base.cells.skin = { use: [mark] }
+    if (!stage.rows.includes('skin')) stage.rows = ['skin', ...stage.rows]
+    this.save(stage)
   }
 
   /** Save `stage`; the one it replaces becomes a version. */

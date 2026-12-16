@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { desktopHere, desktopOffered, herApi, remotePage, type StateView } from './api.ts'
 import { serviceOf } from '../core/voices.ts'
 import { UpdateBar } from './UpdateBar.tsx'
+import { CREATION_TOOLS, GROUPS, MAP_DETAILS, sidebarSection, type Section } from './settings-nav.ts'
 import { Workshop } from './Workshop.tsx'
 import { Icon } from './icons.tsx'
 import { ClipsCard } from './ClipsCard.tsx'
@@ -23,7 +24,7 @@ import { AllSettings, type Tile } from './Overview.tsx'
 import { DesignMap } from './DesignMap.tsx'
 import { FollowAlong } from './FollowAlong.tsx'
 import { MaterialGuide } from './MaterialGuide.tsx'
-import { DesignPacks } from './DesignPacks.tsx'
+import { DesignPacks, useDesigns, type DesignLibrary } from './DesignPacks.tsx'
 import { onPageRequest, takePage } from './open-page.ts'
 import type { SettingsPage } from '../protocol/index.ts'
 import { SERVICE_SHORT, voiceLabel } from './choice.tsx'
@@ -56,6 +57,7 @@ export function HerPage() {
       if (waiting !== undefined && (result.state.cid === waiting.cid || Date.now() - waiting.at > 20_000)) {
         changingRef.current = undefined
         setChanging(undefined)
+        window.__herFloat?.refresh()
       }
     } else if (waiting === undefined || Date.now() - waiting.at > 20_000) {
       changingRef.current = undefined
@@ -149,7 +151,7 @@ function Wizard({ state, apply, onDone }: { state: StateView; apply: Apply; onDo
       {step === 1 && (
         <div className="her-card">
           <h2>她的身体</h2>
-          <p className="her-muted">{offered ? '两种装法：dsh 版（她住在 dsh 网页里），dsh + 桌面版（再加一个桌面程序，她能住到桌面上、壁纸里）。默认是 dsh + 桌面版。' : '她在 dsh 的每个页面上都在。'}</p>
+          <p className="her-muted">{offered ? '两种装法：dsh 版（她住在 dsh 网页里），dsh + 桌面版（再加一个桌面程序，她能住到桌面上、壁纸里）。默认是 dsh + 桌面版。' : '可以在总览里把她的壁纸场景设为 dsh 对话背景。'}</p>
           <BodyStatus state={state} apply={apply} />
           {nav(ready, ready ? undefined : '也可以先跳过，之后在「住在哪儿」里再连')}
           {!ready && <div className="her-row"><button className="her-btn link" onClick={next}>先跳过</button></div>}
@@ -203,22 +205,10 @@ function Wizard({ state, apply, onDone }: { state: StateView; apply: Apply; onDo
  * on top, a list on the left in four groups, one thing on the right at a
  * time. Nothing folds; what needs doing shows on 总览 and as a dot in the list.
  */
-type Section = 'home' | 'persona' | 'voice' | 'memory' | 'map' | 'look' | 'stage' | 'library' | 'guide' | 'skin' | 'pixels' | 'designs' | 'workshop' | 'speak' | 'initiative' | 'talk' | 'model' | 'about'
-/** Pages not in the menu now (docs/设计图与整体整理.md §2.1): reached from 设计图, which stays lit while on them. */
-const UNDER_MAP = new Set<Section>(['look', 'stage', 'library', 'guide', 'workshop'])
-const UNDER_MAP_LABEL: Partial<Record<Section, string>> = { look: '形象包', stage: '编排表（高级）', library: '全部素材', guide: '素材指南', workshop: '形象工坊' }
 type Tone = 'ok' | 'warn' | 'bad' | 'off'
 
 /** Menu items made to stand out, with a word beside them. */
 const FEATURED: Partial<Record<Section, string>> = { pixels: '做表情' }
-
-const GROUPS: Array<{ title?: string; items: Array<{ id: Section; label: string; icon: string }> }> = [
-  { items: [{ id: 'home', label: '总览', icon: 'home' }] },
-  { title: '她是谁', items: [{ id: 'persona', label: '人设', icon: 'persona' }, { id: 'voice', label: '声音', icon: 'voice' }, { id: 'memory', label: '记忆', icon: 'memory' }] },
-  { title: '她的样子', items: [{ id: 'map', label: '设计图', icon: 'stage' }, { id: 'skin', label: '皮肤', icon: 'skin' }, { id: 'pixels', label: '像素动画', icon: 'pixel' }, { id: 'designs', label: '设计包', icon: 'copy' }] },
-  { title: '相处', items: [{ id: 'speak', label: '说话和聆听', icon: 'speak' }, { id: 'initiative', label: '主动说话', icon: 'initiative' }, { id: 'talk', label: '对话', icon: 'talk' }] },
-  { title: '系统', items: [{ id: 'model', label: '模型', icon: 'model' }, { id: 'about', label: '关于', icon: 'about' }] },
-]
 
 /** What each page is for, in one line under its title. */
 const ABOUT: Record<Section, string> = {
@@ -234,7 +224,7 @@ const ABOUT: Record<Section, string> = {
   skin: '换整个 dsh 的样子，和她出场时播的开机动画。',
   pixels: '把照片、视频变成会动的像素画：导出 GIF 发微信当表情，或者放在 dsh 对话后面、当开机动画。',
   designs: '别人做的角色、皮肤、开机动画，照着设计包格式做好，装进来就能用；你的她也能导出给别人。',
-  workshop: '从头做一个自己的形象：照着每一步准备图片和视频，再导入。',
+  workshop: '在形象工坊新建项目，也可以打开素材库上传作品，或到素材指南复制提示词。',
   speak: '怎么叫她、怎么跟她说话，还有麦克风好不好用。',
   initiative: '她什么时候可以先开口，什么时候不要打扰你。',
   talk: '你们的对话存在哪儿、什么时候新开一段。',
@@ -284,7 +274,9 @@ function Manage({ state, apply, onWizard }: { state: StateView; apply: Apply; on
     ...(here && pack === undefined ? { look: 'warn' as const } : {}),
     ...(state.voice.status === 'failed' ? { speak: 'warn' as const } : {}),
   }
-  const title = GROUPS.flatMap(g => g.items).find(i => i.id === section) ?? { id: section, label: UNDER_MAP_LABEL[section] ?? '她', icon: 'stage' }
+  const current = sidebarSection(section)
+  const designs = useDesigns(section)
+  const title = MAP_DETAILS[section] ?? GROUPS.flatMap(g => g.items).find(i => i.id === current)?.label
 
   return (
     <div className="her-shell">
@@ -295,7 +287,7 @@ function Manage({ state, apply, onWizard }: { state: StateView; apply: Apply; on
             <div key={i} className="her-nav-group">
               {group.title !== undefined && <div className="her-nav-title">{group.title}</div>}
               {group.items.map(item => (
-                <button key={item.id} className={`her-nav-item${section === item.id || (item.id === 'map' && UNDER_MAP.has(section)) ? ' on' : ''}${FEATURED[item.id] === undefined ? '' : ' feature'}`} aria-current={section === item.id ? 'page' : undefined} onClick={() => go(item.id)}>
+                <button key={item.id} className={`her-nav-item${current === item.id ? ' on' : ''}${FEATURED[item.id] === undefined ? '' : ' feature'}`} aria-current={current === item.id ? 'page' : undefined} onClick={() => go(item.id)}>
                   <Icon name={item.icon} />
                   <span>{item.label}</span>
                   {FEATURED[item.id] !== undefined && <b className="her-nav-badge">{FEATURED[item.id]}</b>}
@@ -315,12 +307,12 @@ function Manage({ state, apply, onWizard }: { state: StateView; apply: Apply; on
         <main className="her-main">
           {section !== 'home' && (
             <header className="her-title">
-              <h1>{title.label}{state.characters.length > 1 && OWN.has(section) && <span className="her-title-who">{c.name} 的</span>}</h1>
+              <h1>{title}{state.characters.length > 1 && OWN.has(section) && <span className="her-title-who">{c.name} 的</span>}</h1>
               <p>{ABOUT[section]}</p>
             </header>
           )}
 
-          {section === 'home' && <Home state={state} apply={apply} go={go} />}
+          {section === 'home' && <Home state={state} apply={apply} go={go} designs={designs} />}
 
           {section === 'persona' && (
             <>
@@ -340,11 +332,27 @@ function Manage({ state, apply, onWizard }: { state: StateView; apply: Apply; on
           {section === 'map' && (
             <>
               <SheetCard state={state} onGo={target => { if (target !== 'places') go(target) }} />
-              <DesignMap state={state} apply={apply} go={go} />
+              <DesignMap state={state} apply={apply} go={go} prompts={designs.list?.prompts} />
               <FollowAlong state={state} go={go} />
             </>
           )}
-          {UNDER_MAP.has(section) && <p className="her-faint"><button className="her-btn small" onClick={() => go('map')}>← 回到设计图</button> 这一页在「设计图」底下。</p>}
+          {MAP_DETAILS[section] !== undefined && <p><button className="her-btn small" onClick={() => go('map')}>← 回到设计图</button></p>}
+          {current === 'workshop' && (
+            <>
+              <div className="her-create-bar">
+                <div className="her-tabs" role="group" aria-label="制作形象工具">
+                  {CREATION_TOOLS.map(tool => (
+                    <button key={tool.id} className={section === tool.id ? 'her-tab on' : 'her-tab'} aria-pressed={section === tool.id} onClick={() => go(tool.id)}>
+                      <Icon name={tool.icon} size={16} />{tool.label}
+                    </button>
+                  ))}
+                </div>
+                <button className="her-btn small" onClick={() => go('map')}>打开设计图 <Icon name="arrow" size={14} /></button>
+              </div>
+              {/* Keep an unfinished project when looking up a prompt or a file. */}
+              <div hidden={section !== 'workshop'}><Workshop state={state} apply={apply} active={section === 'workshop'} /></div>
+            </>
+          )}
           {section === 'look' && (
             <>
               {state.stagePlaying && <Banner tone="ok" text="她现在按「编排」来。这里选的形象，在关掉编排以后才用。" action="去编排" onClick={() => go('stage')} />}
@@ -361,8 +369,7 @@ function Manage({ state, apply, onWizard }: { state: StateView; apply: Apply; on
           {section === 'guide' && <MaterialGuide cid={state.cid} onLibrary={() => go('library')} onSkin={() => go('skin')} onPixels={() => go('pixels')} />}
           {section === 'skin' && <SkinCard />}
           {section === 'pixels' && <PixelCard onSkin={() => go('skin')} pixel={c.pixel} apply={apply} />}
-          {section === 'designs' && <DesignPacks state={state} apply={apply} />}
-          {section === 'workshop' && <Workshop state={state} apply={apply} />}
+          {section === 'designs' && <DesignPacks state={state} apply={apply} designs={designs} go={go} />}
 
           {section === 'speak' && (
             <>
@@ -415,7 +422,7 @@ function Manage({ state, apply, onWizard }: { state: StateView; apply: Apply; on
               <Card title="版本和更新"><UpdateBar state={state} apply={apply} /></Card>
               <Card title="桌面程序" badge={<><Dot tone={here ? 'ok' : body.running ? 'warn' : 'off'} />{desktopHere(body) ? '已连上' : body.web.connected ? '她在网页里' : body.running ? '正在连' : '没连上'}</>}>
                 <BodyStatus state={state} apply={apply} />
-                <p className="her-faint">她出现在哪儿（壁纸里、桌面上、dsh中、dsh对话框上、菜单栏图标），在「总览」那张图下面的开关里选。</p>
+                <p className="her-faint">她出现在哪儿（壁纸、桌面、dsh 对话背景、对话框上的头像、菜单栏图标），在「总览」那张图下面的开关里选。</p>
               </Card>
               {state.materials.state !== 'none' && (
                 <Card title="素材放在哪儿">
@@ -501,7 +508,7 @@ function Hero({ state, apply }: { state: StateView; apply: Apply }) {
 }
 
 /** 总览: what needs doing, where she is, a few things at hand, and everything she is set to. */
-function Home({ state, apply, go }: { state: StateView; apply: Apply; go: (section: Section) => void }) {
+function Home({ state, apply, go, designs }: { state: StateView; apply: Apply; go: (section: Section) => void; designs: DesignLibrary }) {
   const [said, setSaid] = useState<string>()
   const [, redraw] = useState(0)
   useEffect(() => {
@@ -518,7 +525,7 @@ function Home({ state, apply, go }: { state: StateView; apply: Apply; go: (secti
   const [pixelCount, setPixelCount] = useState<{ own: number; drafts: number }>()
   useEffect(() => {
     void herApi.pixelsGet().then(r => { if (r.ok) setPixelCount({ own: r.items.filter(i => !i.builtin).length, drafts: r.drafts.filter(d => d.saved === undefined).length }) })
-  }, [])
+  }, [designs.revision])
   const todo: Array<{ tone: Tone; text: string; action: string; to: Section }> = [
     ...(state.model === null ? [{ tone: 'bad' as const, text: 'dsh 还没有可用的模型，她没法回答。', action: '选模型', to: 'model' as const }] : []),
     ...(state.problem !== undefined ? [{ tone: 'bad' as const, text: `她刚才没能回答：${state.problem.text}`, action: '换模型', to: 'model' as const }] : []),
@@ -537,10 +544,11 @@ function Home({ state, apply, go }: { state: StateView; apply: Apply; go: (secti
       { icon: 'memory', label: '记忆', value: `记得 ${state.memory.facts.length} 件事、${state.memory.episodes.length} 个事件`, to: 'memory' },
     ] },
     { title: '她的样子', tiles: [
+      { icon: 'workshop', label: '制作形象', value: '形象工坊、素材库和提示词', to: 'workshop' },
       { icon: 'stage', label: '设计图', value: !here ? '身体没连上 · 一张表：地方 × 时刻' : '一张表：地方 × 时刻', to: 'map' },
       { icon: 'skin', label: '皮肤', value: state.skin ?? 'dsh 原样', to: 'skin' },
       { icon: 'pixel', label: '像素动画 · 做微信表情', value: pixelCount === undefined || pixelCount.own + pixelCount.drafts === 0 ? '照片、视频变像素表情' : `${pixelCount.own} 个自己做的${pixelCount.drafts > 0 ? ` · ${pixelCount.drafts} 个没做完` : ''}`, to: 'pixels', feature: true },
-      { icon: 'copy', label: '设计包', value: '装别人的，导出你的', to: 'designs' },
+      { icon: 'copy', label: '设计包', value: designs.current?.name ?? '添加、应用和导出', to: 'designs' },
     ] },
     { title: '相处', tiles: [
       { icon: 'speak', label: '说话和聆听', value: `按住说话${state.places.holdKey ? '' : '（关）'} · ${listening}`, to: 'speak', toggle: { on: state.places.holdKey, disabled: state.off, set: on => void apply(herApi.places({ holdKey: on })) } },
@@ -556,6 +564,7 @@ function Home({ state, apply, go }: { state: StateView; apply: Apply; go: (secti
   return (
     <>
       <UpdateBar state={state} apply={apply} />
+      <DesignPacks state={state} apply={apply} designs={designs} go={go} compact />
       {todo.length > 0 && (
         <section className={`her-card${todo.some(item => item.tone !== 'off') ? ' her-todo' : ''}`}>
           <h2>{todo.some(item => item.tone !== 'off') ? '要处理的事' : '还可以做的事'}</h2>
@@ -570,7 +579,7 @@ function Home({ state, apply, go }: { state: StateView; apply: Apply; go: (secti
       )}
       <Showcase state={state} onGo={target => (target === 'places' ? document.querySelector('.her-places')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) : go(target))} />
       <PlacesRow state={state} apply={apply} />
-      <DesignMap state={state} apply={apply} go={go} compact />
+      <DesignMap key={designs.revision} state={state} apply={apply} go={go} compact prompts={designs.list?.prompts} />
       <AllSettings groups={groups} go={go} foot={`记得 ${state.memory.facts.length} 件关于你的事、${state.memory.episodes.length} 个事件，写了 ${state.memory.diary.length} 天日记。点一格进那一页；带开关的可以直接在这里开关。`} />
       <div>
         <section className="her-card her-quick">
