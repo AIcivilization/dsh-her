@@ -130,6 +130,8 @@ export const herApi = {
   designOpen: (focus: string) => post<{ sessionId: string }>('/design/open', { focus }),
   designSkin: (id?: string) => post<{ sessionId: string }>('/design/skin', id === undefined ? {} : { id }),
   designsList: () => post<DesignsList>('/designs/list'),
+  designStart: (ids: string[]) => post<{ record: InstalledDesign }>('/designs/start', { ids }),
+  designCancel: () => post<{}>('/designs/cancel'),
   designUse: (key: string) => post<{ record: InstalledDesign }>('/designs/use', { key }),
   designRemove: (key: string) => post<{}>('/designs/remove', { key }),
   designPrompts: (key: string, text: string) => post<{}>('/designs/prompts', { key, text }),

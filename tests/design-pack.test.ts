@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,6 +10,8 @@ import { makeZip, readZip } from '../src/core/zip.ts'
 import { loadCharacter, saveCharacter, type Character } from '../src/core/character.ts'
 import { Characters } from '../src/dsh/characters.ts'
 import { DesignPacks } from '../src/dsh/design-packs.ts'
+import { checkedZip, StarterDesigns } from '../src/dsh/starter-designs.ts'
+import { STARTER_AUTHOR, STARTER_LICENSE, STARTERS, sameDesign, type Starter } from '../src/core/starter-designs.ts'
 import { Library } from '../src/dsh/library.ts'
 import { Skins } from '../src/dsh/skins.ts'
 import { Pixels } from '../src/dsh/pixels.ts'
@@ -60,6 +63,83 @@ function engine() {
 }
 
 const allParts = { character: true, switchTo: false, skin: true, wearSkin: false, intro: true, setIntro: false, materials: true }
+
+function starterZip(item: Starter) {
+  const data = { ...manifest, id: item.id, author: STARTER_AUTHOR, license: STARTER_LICENSE, version: item.version,
+    character: { ...manifest.character, name: item.name } }
+  return makeZip([
+    ...readZip(pack()).map(f => f.name.endsWith('design.json') ? { ...f, data: bytes(JSON.stringify(data)) } : f),
+    { name: 'sakura-sugar/library/pet/待机.webm', data: bytes('pet') },
+  ])
+}
+
+test('a starter download checks the size and hash before any archive is opened', async () => {
+  const file = { size: 3, sha256: createHash('sha256').update('abc').digest('hex') }
+  const progress: number[] = []
+  const read = (res: Response) => checkedZip(res, file, n => progress.push(n))
+  assert.equal((await read(new Response('abc'))).toString(), 'abc')
+  assert.equal(progress.at(-1), 3)
+  await assert.rejects(read(new Response('abcd')), /比预期大/)
+  await assert.rejects(read(new Response('ab')), /校验失败/)
+  await assert.rejects(read(new Response('abd')), /校验失败/)
+  await assert.rejects(read(new Response('abc', { status: 404 })), /404/)
+})
+
+test('starter choice accepts only listed ids and never downloads anything on an empty choice', async () => {
+  const e = engine()
+  const starters = new StarterDesigns()
+  const [a, b] = STARTERS
+  for (const ids of [[], [a.id, a.id], [b.id, 'https://example.com/other.zip']]) {
+    await assert.rejects(starters.install(ids, e.designs, () => true, async () => assert.fail('unexpected download')), /设计包/)
+  }
+  assert.deepEqual(e.designs.installed(), [])
+  assert.deepEqual(e.people.list().map(p => p.cid), ['sample'])
+  assert.equal(starters.active, undefined)
+  assert.equal(sameDesign({ ...a, author: a.previousAuthor }, { ...a, author: STARTER_AUTHOR }), true)
+  assert.equal(sameDesign({ ...a, author: b.previousAuthor }, { ...a, author: STARTER_AUTHOR }), false)
+  assert.equal(sameDesign({ ...a, author: STARTER_AUTHOR }, { ...a, version: '2', author: STARTER_AUTHOR }), false)
+})
+
+test('one or both starters install once in the chosen order, preserving the first on failure and retry', async () => {
+  const e = engine()
+  const starters = new StarterDesigns()
+  const [a, b] = STARTERS
+  const fetched: string[] = []
+  const has = (cid: string) => e.people.list().some(p => p.cid === cid)
+  const load = async (item: Starter, _signal: AbortSignal, progress: (n: number) => void) => {
+    fetched.push(item.name)
+    progress(400)
+    assert.deepEqual(starters.active, { name: item.name, done: 400, total: item.size })
+    if (fetched.length === 2) throw new Error('断网')
+    return starterZip(item)
+  }
+  await assert.rejects(starters.install([b.id, a.id], e.designs, has, load), /断网/)
+  assert.equal(e.designs.installed().length, 1)
+  assert.equal(starters.active, undefined)
+  const first = await starters.install([b.id, a.id], e.designs, has, load)
+  assert.equal(first.character, b.name)
+  assert.equal(e.people.active(), 'sample')
+  assert.ok(existsSync(join(e.charactersDir, first.cid!, 'materials', 'pet', '待机.webm')))
+  assert.equal((await starters.install([a.id], e.designs, has, load)).character, a.name)
+  assert.deepEqual(fetched, [b.name, a.name, a.name])
+  assert.equal(e.people.list().length, 3)
+  assert.equal(e.designs.installed().length, 2)
+})
+
+test('a cancelled starter cannot write a late response or start a concurrent import', async () => {
+  const e = engine()
+  const starters = new StarterDesigns()
+  const [a] = STARTERS
+  const first = starters.install([a.id], e.designs, () => true, async (item, signal) => {
+    await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
+    return starterZip(item)
+  })
+  await assert.rejects(starters.install([a.id], e.designs, () => true), /正在添加/)
+  starters.cancel()
+  await assert.rejects(first, /已取消/)
+  assert.equal(starters.active, undefined)
+  assert.equal(e.designs.installed().length, 0)
+})
 
 test('selecting an installed pack reuses its character, stage, skin and intro, keeping earlier installations', () => {
   const e = engine()

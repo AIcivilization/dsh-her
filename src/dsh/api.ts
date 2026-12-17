@@ -23,6 +23,7 @@ import type { LibraryRow, Material } from './library.ts'
 import type { StageVersion } from './stage-store.ts'
 import type { CharacterCard } from './characters.ts'
 import type { DesignChoice, DesignPacks, InstalledDesign } from './design-packs.ts'
+import type { StarterProgress } from './starter-designs.ts'
 import type { ShowMedia, WebConfig, WebMode, WebPlace, WebScope, WebVeil } from './web-body.ts'
 
 /** 编排 for the page: the stage, what is wrong in it, the 素材库, the looks it can use whole, the versions to go back to. */
@@ -150,6 +151,7 @@ export interface StateView {
   initiative: InitiativeView
   /** Ready-made looks offered on the release, and the one being fetched. */
   presets: { list: Preset[]; active?: { id: string; state: 'downloading' | 'failed'; done: number; total: number; error?: string } }
+  starter?: StarterProgress
   /** Where she appears, each on its own (§13). The desktop ones are the desktop body's; `holdKey`: hold a key in any program to talk. */
   places: { wallpaper: boolean; overlay: boolean; web: boolean; webAlways: boolean; avatar: boolean; tray: boolean; holdKey: boolean; petScale: number }
   /** What she shows now in the wallpaper and floating on top, for the picture on 总览. */
@@ -272,6 +274,8 @@ export interface ApiRuntime {
   webSetVeil(change: Partial<WebVeil>): void
   /** 设计包: what came in, and what the character of now could go out with. */
   designsList(): ReturnType<DesignPacks['list']>
+  designStart(ids: string[]): Promise<InstalledDesign>
+  designCancel(): void
   designUse(key: string): InstalledDesign
   designRemove(key: string): void
   designPrompts(key: string, text: string): void
@@ -576,6 +580,14 @@ export function apiHandlers(rt: ApiRuntime): Record<string, Handler> {
     },
     '/chat/scenes': async () => ({ ...rt.chatScenes() }),
     '/designs/list': async () => ({ ...rt.designsList() }),
+    '/designs/start': async body => {
+      if (!Array.isArray(body.ids) || !body.ids.every(id => typeof id === 'string')) throw new ApiError('请选择默认设计包')
+      return { record: await rt.designStart(body.ids) }
+    },
+    '/designs/cancel': async () => {
+      rt.designCancel()
+      return {}
+    },
     '/designs/use': async body => ({ record: rt.designUse(str(body.key, '设计包')) }),
     '/designs/remove': async body => {
       rt.designRemove(str(body.key, '设计包'))

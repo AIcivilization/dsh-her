@@ -108,6 +108,7 @@ const STEPS = ['检查', '身体', '外形', '人设', '声音', '麦克风', '�
 
 function Wizard({ state, apply, onDone }: { state: StateView; apply: Apply; onDone: () => void }) {
   const [step, setStep] = useState(0)
+  const designs = useDesigns('home')
   const next = () => setStep(s => Math.min(s + 1, STEPS.length - 1))
   const finish = async () => {
     if (await apply(herApi.saveCharacter({ onboarded: true }))) onDone()
@@ -137,6 +138,9 @@ function Wizard({ state, apply, onDone }: { state: StateView; apply: Apply; onDo
         ))}
       </div>
 
+      {step === 0 && !state.character.onboarded && (
+        <DesignPacks state={state} apply={apply} designs={designs} compact go={onDone} skip={() => void finish()} />
+      )}
       {step === 0 && (
         <div className="her-card">
           <h2>先看看准备好了没有</h2>

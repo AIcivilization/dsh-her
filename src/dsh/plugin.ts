@@ -66,6 +66,7 @@ import { checkMaterial, cleanSvg } from '../pack/material-check.ts'
 import { StageStore } from './stage-store.ts'
 import { Characters } from './characters.ts'
 import { DesignPacks } from './design-packs.ts'
+import { StarterDesigns } from './starter-designs.ts'
 import { BrainServer } from '../server/brain-server.ts'
 import { type AvatarView, API_BASE, apiHandlers, handle, type ApiRuntime } from './api.ts'
 import { bodyRunning, findDevBody, launchBody, type LaunchPlan } from './body-launcher.ts'
@@ -1386,6 +1387,8 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
   }
 
   /** 设计包 (docs/设计包格式.md): others' designs in, hers out. */
+  const starters = new StarterDesigns()
+  let offerWelcome = !character.onboarded && cid === people.first && people.list().length === 1
   const designs = new DesignPacks({
     home: paths.root, charactersDir: paths.characters, version: PLUGIN_VERSION, library, libraryOf: other => materialsLibrary(paths.root, other), skins, people,
     current: () => ({ cid, dir, character }),
@@ -1432,6 +1435,7 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
         initiative: initiative.view(),
         talk: { ...talkView(), split: talk.split, current: session?.sessionId ?? null },
         presets: { list: presetList, ...(presetState === undefined ? {} : { active: presetState }) },
+        ...(starters.active ? { starter: starters.active } : {}),
         cid,
         characters: people.list(),
         sheet: sheetView(),
@@ -1850,7 +1854,9 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
       const request = openRequest !== undefined && Date.now() - openRequest.at < 30_000 ? openRequest : undefined
       openRequest = undefined
       const open = request?.sessionId
-      const page = request?.page
+      // Show the chooser once when the first dsh client connects. No downloads before a choice.
+      const page = request?.page ?? (!request && offerWelcome && !character.onboarded && !herOff ? 'home' : undefined)
+      offerWelcome = false
       const chat = request?.chat === true
       // The skin every dsh page wears, and the opening clip it may play once.
       const skinId = skins.current()
@@ -1918,6 +1924,18 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
     },
     webSetVeil: change => webBody.setVeil(change),
     designsList: () => designs.list(),
+    designStart: async ids => {
+      const record = await starters.install(ids, designs, id => people.list().some(c => c.cid === id))
+      // Validate the installed assets first. A missing file must leave the wizard open.
+      const applied = api.designUse(record.key)
+      // Enable the floating pet before switching. The desktop may still be downloading on first launch.
+      if (!character.onboarded) {
+        api.placesSet({ overlay: true, wallpaper: false, avatar: true })
+        api.saveCharacter({ onboarded: true })
+      } else if (placePrefs.overlay === false) api.placesSet({ overlay: true })
+      return applied
+    },
+    designCancel: () => starters.cancel(),
     designUse: key => {
       const record = designs.use(key)
       if (record.cid && record.cid !== cid) api.characterUse(record.cid)
@@ -2358,6 +2376,7 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
     digestTimer.unref()
 
     return async () => {
+      starters.cancel()
       clearTimeout(launchTimer)
       clearTimeout(updateFirst)
       clearInterval(updateTimer)

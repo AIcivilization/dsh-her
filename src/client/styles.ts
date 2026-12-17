@@ -411,6 +411,19 @@ ${DARK} .her-wechat-word{color:${WECHAT.darkText}}
 .her-table th{color:${MUTED};font-weight:600}
 .her-table code{white-space:nowrap}
 .her-designs .her-card-head{flex-wrap:wrap;gap:8px}
+.her-starters{padding:4px 0}
+.her-starter-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0}
+.her-starter-grid label{border:2px solid ${LINE};border-radius:14px;overflow:hidden;cursor:pointer;background:${FIELD}}
+.her-starter-grid label:hover,.her-starter-grid label.on{border-color:${INK};background:${tint(INK, 9)}}
+.her-starter-grid img:not([hidden]){display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
+.her-starter-grid span{display:flex;align-items:center;flex-wrap:wrap;gap:5px 8px;padding:10px 12px;font-size:13px;color:${MUTED}}
+.her-starter-grid b{color:${TEXT};font-size:16px}
+.her-starter-grid small{margin-left:auto;font-size:12px}
+.her-starters .her-row{flex-wrap:wrap}
+.her-starters .her-select{width:auto}
+.her-starters a{white-space:nowrap}
+.her-starters progress{max-width:38%;accent-color:${INK}}
+@media(max-width:520px){.her-starter-grid{gap:7px}.her-starter-grid span{padding:8px}.her-starter-grid small{margin:0;width:100%}}
 .her-designs h2 small{font-weight:400;color:${MUTED}}
 .her-design-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:8px;max-height:245px;overflow:auto;padding:2px}
 .her-design-option{display:flex;align-items:center;gap:6px;padding-right:10px;border-radius:11px;border:1px solid ${LINE};background:${FIELD}}

@@ -10,6 +10,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { herApi, type DesignChoice, type DesignPreview, type DesignsList, type InstalledDesign, type StateView } from './api.ts'
 import { changingCharacter } from './Characters.tsx'
 import { PackPrompts } from './PackPrompts.tsx'
+import { StarterPicker } from './StarterPicker.tsx'
+import { sameDesign } from '../core/starter-designs.ts'
 import type { Section } from './settings-nav.ts'
 import { uploadFile, type UploadProgress } from './upload.ts'
 import type { Apply } from './parts.tsx'
@@ -42,8 +44,8 @@ export function useDesigns(section: Section) {
 
 export type DesignLibrary = ReturnType<typeof useDesigns>
 
-export function DesignPacks({ state, apply, designs, go, compact = false }: {
-  state: StateView; apply: Apply; designs: DesignLibrary; go: (to: Section) => void; compact?: boolean
+export function DesignPacks({ state, apply, designs, go, compact = false, skip }: {
+  state: StateView; apply: Apply; designs: DesignLibrary; go: (to: Section) => void; compact?: boolean; skip?: () => void
 }) {
   const { list, current, load, error } = designs
   const [preview, setPreview] = useState<DesignPreview>()
@@ -62,15 +64,19 @@ export function DesignPacks({ state, apply, designs, go, compact = false }: {
     await Promise.all([load(true), apply(herApi.state())])
     window.__herFloat?.refresh()
   }
-  const usePack = async (pack: InstalledDesign) => {
+  const usePack = async (selection: InstalledDesign | string[]) => {
     setBusy(true)
     setNote(undefined)
-    const result = await herApi.designUse(pack.key)
+    const result = Array.isArray(selection) ? await herApi.designStart(selection) : await herApi.designUse(selection.key)
     if (result.ok) {
-      await refresh(result.record, true)
+      const pack = result.record
+      await refresh(pack, true)
       const linked = pack.cid || pack.skinId || pack.intro || pack.background
       setNote({ kind: 'ok', text: linked ? `已选择「${pack.name}」` : '这个包仅提供素材或像素动画，可以在设计图里选用。' })
-    } else setNote({ kind: 'error', text: result.message })
+    } else {
+      if (Array.isArray(selection)) await load()
+      setNote({ kind: 'error', text: result.message })
+    }
     setBusy(false)
   }
   const remove = async (pack: InstalledDesign) => {
@@ -125,25 +131,29 @@ export function DesignPacks({ state, apply, designs, go, compact = false }: {
   const toggle = (key: keyof DesignChoice) => (e: { target: { checked: boolean } }) => setChoice(c => ({ ...c, [key]: e.target.checked }))
   const p = preview
   const materialCount = p === undefined ? 0 : Object.values(p.materials).reduce((a, b) => a + b, 0)
-  const locked = busy || progress !== undefined
+  const locked = busy || progress !== undefined || !!state.starter
+  const picker = <StarterPicker state={state} installed={list?.installed ?? []} locked={locked} start={ids => void usePack(ids)} upload={() => file.current?.click()} skip={skip} />
   const canInstall = p && (choice.character || choice.skin || choice.intro || choice.pixelBackground || choice.pixels || (!p.character && choice.materials && materialCount > (p.materials.intro ?? 0)))
 
   return (
     <>
       <section className="her-card her-designs">
-        <div className="her-card-head">
-          <h2>已有设计包{list && <small> · {list.installed.length}</small>}</h2>
-          <span className="her-row" style={{ margin: 0 }}>
-            {compact ? <button className="her-btn small" onClick={() => go('designs')}>详情与导出</button>
-              : <a className="her-btn small" href={SPEC} target="_blank" rel="noreferrer">设计包格式</a>}
-            <button className="her-btn small primary" disabled={locked} onClick={() => file.current?.click()}>＋ 添加设计包</button>
-          </span>
-          <input ref={file} type="file" accept=".zip,application/zip" hidden onChange={e => { void choose(e.target.files); e.target.value = '' }} />
-        </div>
+        {skip ? (!p && picker) : <>
+          <div className="her-card-head">
+            <h2>已有设计包{list && <small> · {list.installed.length}</small>}</h2>
+            <span className="her-row" style={{ margin: 0 }}>
+              {compact ? <button className="her-btn small" onClick={() => go('designs')}>详情与导出</button>
+                : <a className="her-btn small" href={SPEC} target="_blank" rel="noreferrer">设计包格式</a>}
+              <button className="her-btn small primary" disabled={locked} onClick={() => file.current?.click()}>＋ 添加设计包</button>
+            </span>
+          </div>
+          {!compact && !p && <details className="her-more" open={list?.installed.length === 0 || !!state.starter}><summary>默认设计包 · 听澜与汐音</summary>{picker}</details>}
+        </>}
+        <input ref={file} type="file" accept=".zip,application/zip" hidden onChange={e => { void choose(e.target.files); e.target.value = '' }} />
         {error && <p className="her-danger" role="alert">{error} <button className="her-btn small" onClick={() => void load()}>重试</button></p>}
-        {!list && !error && <p className="her-muted">正在读取设计包…</p>}
-        {list && (list.installed.length === 0
-          ? <p className="her-muted">还没有设计包。添加一个 zip，先预览内容和许可，再选择要装的部分。</p>
+        {!skip && !list && !error && <p className="her-muted">正在读取设计包…</p>}
+        {!skip && list && (list.installed.length === 0
+          ? <p className="her-muted">还没有设计包。可以添加 ZIP{compact && <>，也可以<button className="her-btn link" onClick={() => go('designs')}>选默认设计包</button></>}。</p>
           : <>
             <p className="her-muted">点选即应用。带人物的设计包会一起切换人物和对话。</p>
             <div className="her-design-list" role="group" aria-label="选择设计包">
@@ -179,7 +189,7 @@ export function DesignPacks({ state, apply, designs, go, compact = false }: {
             {p.newer !== undefined && <p className="her-warn">这个设计包是给 dsh-her {p.newer} 以上做的，你装的是 {state.version}：有的地方可能用不上，最好先更新。</p>}
             {p.prompts && <div className="her-row">
               <span className="her-muted">包含制作提示词，可随包保存。</span>
-              {current && current.id === p.manifest.id && current.version === p.manifest.version && current.author === p.manifest.author && (
+              {current && sameDesign(current, p.manifest) && (
                 <button className="her-btn small" disabled={busy} onClick={async () => {
                   if (list?.prompts && !window.confirm('用原包里的提示词替换当前包已保存的提示词？')) return
                   if (await savePrompts(p.prompts!)) setPreview(undefined)
