@@ -921,7 +921,8 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     if (process.platform === 'darwin') app.dock?.hide()
     session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === 'media'))
-    if (process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('microphone') !== 'granted') {
+    // A smoke run only checks that the window loads. It must not wait for a macOS permission dialog.
+    if (!SMOKE && process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('microphone') !== 'granted') {
       await systemPreferences.askForMediaAccess('microphone').catch(() => false)
     }
     // macOS shows "她" as the tray title; Windows and Linux need a picture.
