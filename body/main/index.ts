@@ -6,9 +6,8 @@
  *   everywhere except on her (the page reports hits, see renderer/main.ts).
  *   The window has room above her for the speech bubble.
  * - wallpaper: on macOS an Electron `desktop` window (below the icons); on
- *   Windows the window is parented into the desktop's WorkerW layer. If that
- *   fails it falls back to overlay. A wallpaper window takes no input, so the
- *   shortcut brings her out to overlay first.
+ *   Windows the window stays hidden until it is behind Explorer's icons.
+ *   A separate talk bar takes keyboard input in either mode.
  * - window: an ordinary window (debugging, fallback).
  *
  * Talking: the shortcut listens for one utterance (cutting her off if she is
@@ -124,6 +123,8 @@ let off = settings.off === true
 /** When either of you last said something: no scene changes mid-conversation. */
 let lastTalkAt = 0
 let win: BrowserWindow | undefined
+/** A failed desktop attachment leaves the voice renderer running out of sight. */
+let wallpaperFailed = false
 let tray: Tray | undefined
 /**
  * Where she shows on the desktop (docs/设置页与编排设计.md §13): in the
@@ -137,6 +138,8 @@ let places: DeskPlaces | undefined = settings.places
   ?? (settings.mode === undefined && settings.pack === undefined && settings.look === undefined && arg('mode') === undefined ? { wallpaper: true, overlay: true } : undefined)
 const shownPlaces = (): DeskPlaces => places ?? { wallpaper: mode === 'wallpaper', overlay: mode !== 'wallpaper' }
 const unseen = () => places !== undefined && !places.wallpaper && !places.overlay
+/** A pet-only look can use its pet as a placeholder scene. Don't cover Windows with a black backdrop. */
+const missingWallpaper = () => process.platform === 'win32' && mode === 'wallpaper' && pack.layer !== 'scene'
 /** The floating window beside the wallpaper one, and what it shows. */
 let petWin: BrowserWindow | undefined
 let petPack: PackInfo | undefined
@@ -191,7 +194,7 @@ function floatingWindow(her: { width: number; height: number }, place: ReturnTyp
 function petPackId(): string | undefined {
   if (off || places === undefined || !places.wallpaper || !places.overlay || look === undefined || mode !== 'wallpaper') return undefined
   const desk = lookPack(look, 'overlay')
-  return desk === lookPack(look, 'wallpaper') ? undefined : desk
+  return !missingWallpaper() && desk === lookPack(look, 'wallpaper') ? undefined : desk
 }
 
 /** The floating window beside the wallpaper one: there when it should be, with what it should show. */
@@ -215,6 +218,7 @@ function syncPet(): void {
 }
 
 function createWindow(): BrowserWindow {
+  wallpaperFailed = false
   const display = screen.getPrimaryDisplay()
   const her = herSize()
   const webPreferences = { preload: join(__dirname, 'preload.cjs'), backgroundThrottling: true }
@@ -225,18 +229,23 @@ function createWindow(): BrowserWindow {
     const { x, y, width, height } = display.bounds
     created = new BrowserWindow({ type: 'desktop', x, y, width, height, transparent: true, frame: false, hasShadow: false, enableLargerThanScreen: true, webPreferences })
     created.setVisibleOnAllWorkspaces(true)
-  } else if (mode === 'wallpaper') {
-    const { x, y, width, height } = display.bounds
-    created = new BrowserWindow({ x, y, width, height, frame: false, skipTaskbar: true, show: false, backgroundColor: '#000000', webPreferences })
-    const attached = attachToWallpaper(created.getNativeWindowHandle())
+  } else if (missingWallpaper()) {
+    created = new BrowserWindow({ show: false, skipTaskbar: true, webPreferences: { ...webPreferences, backgroundThrottling: false } })
+  } else if (mode === 'wallpaper' && process.platform === 'win32') {
+    created = new BrowserWindow({
+      ...display.bounds, frame: false, thickFrame: false, skipTaskbar: true, show: false, focusable: false, hasShadow: false,
+      backgroundColor: '#000000', webPreferences: { ...webPreferences, backgroundThrottling: false },
+    })
+    created.setIgnoreMouseEvents(true)
+    const attached = attachToWallpaper(created.getNativeWindowHandle(), screen.dipToScreenRect(null, display.bounds), () => created.showInactive())
     if (!attached.ok) {
-      console.warn(`wallpaper layer failed (${attached.reason}); falling back to overlay`)
-      created.destroy()
-      mode = 'overlay'
-      return createWindow()
+      // Keep the requested places. syncPet still shows the separate pet if enabled.
+      created.hide()
+      wallpaperFailed = true
+      console.warn(`wallpaper layer failed (${attached.reason}); leaving the scene hidden`)
     }
-    created.show()
   } else {
+    if (mode === 'wallpaper') mode = 'overlay' // development on other platforms
     created = floatingWindow(her, petPlace(), !unseen())
   }
   void created.loadFile(join(__dirname, 'index.html'))
@@ -315,6 +324,7 @@ function replaceWindow(): void {
   win = off ? undefined : createWindow()
   old?.destroy()
   syncPet()
+  reportMode()
 }
 
 /** The one window's mode for the places chosen: the wallpaper when it is on, else floating (or the plain window, when that was chosen). */
@@ -330,12 +340,11 @@ function setPlaces(next: DeskPlaces, tell: boolean): void {
   const nextMode = unseen() ? 'overlay' : modeFor(places)
   settings = { ...settings, places, mode: nextMode }
   saveSettings(expand(home), settings)
-  if (!same || nextMode !== mode) {
+  if (!same || nextMode !== mode || wallpaperFailed) {
     mode = nextMode
     if (look !== undefined) showLookPack()
     replaceWindow()
     refreshTray()
-    reportMode()
     if (look !== undefined) {
       reportPacks()
       reportLook()
@@ -374,7 +383,7 @@ function setPetScale(next: number, tell: boolean): void {
 }
 
 function switchMode(next: Mode): void {
-  if (next === mode && win !== undefined && !unseen() && (places === undefined || places.wallpaper !== places.overlay)) return
+  if (next === mode && win !== undefined && !wallpaperFailed && !unseen() && (places === undefined || places.wallpaper !== places.overlay)) return
   mode = next
   // One window in this mode: the other place goes off.
   if (places !== undefined) places = { wallpaper: next === 'wallpaper', overlay: next !== 'wallpaper' }
@@ -384,7 +393,6 @@ function switchMode(next: Mode): void {
   if (look !== undefined) showLookPack()
   replaceWindow()
   refreshTray()
-  reportMode()
   reportPrefs()
   if (look !== undefined) {
     reportPacks()
@@ -441,11 +449,7 @@ function useLook(id: string): void {
   const prefs = lookPrefs()
   const keep = prefs.scene !== undefined && next.scenes.some(s => s.id === prefs.scene) && (prefs.locked === true || prefs.auto === false)
   setLookPrefs({ ...prefs, scene: keep ? prefs.scene : wantedScene(next), switchedAt: Date.now() })
-  const nextMode = places !== undefined ? (unseen() ? 'overlay' : modeFor(places)) : chosenMode() ?? 'wallpaper'
-  if (nextMode !== mode) {
-    mode = nextMode
-    reportMode()
-  }
+  mode = places !== undefined ? (unseen() ? 'overlay' : modeFor(places)) : chosenMode() ?? 'wallpaper'
   showLookPack()
   replaceWindow()
   refreshTray()
@@ -469,8 +473,9 @@ function switchScene(sceneId: string): boolean {
   }
   win?.webContents.send('fade-out')
   setTimeout(() => {
+    const wasMissing = missingWallpaper()
     showLookPack()
-    if (mode === 'wallpaper' && win !== undefined) {
+    if (mode === 'wallpaper' && win !== undefined && !wallpaperFailed && !wasMissing && !missingWallpaper()) {
       win.webContents.reload()
       // The scene's own desk pet floats over it.
       if (petPackId() !== petPack?.id) syncPet()
@@ -526,7 +531,7 @@ function sceneAct(action: string): boolean {
 }
 
 function reportMode(): void {
-  link?.send({ t: 'mode.changed', cid: cid ?? '', mode })
+  link?.send({ t: 'mode.changed', cid: cid ?? '', mode, ...(!off && wallpaperFailed ? { wallpaperFailed: true } : {}) })
 }
 
 /** Tell the brain which packs (and looks) there are and which one is on screen. */
@@ -547,11 +552,7 @@ function usePack(packId: string): void {
   const { look: _look, ...rest } = settings
   settings = { ...rest, pack: packId }
   saveSettings(expand(home), settings)
-  const nextMode = places !== undefined ? (unseen() ? 'overlay' : modeFor(places)) : chosenMode() ?? layerMode(pack)
-  if (nextMode !== mode) {
-    mode = nextMode
-    reportMode()
-  }
+  mode = places !== undefined ? (unseen() ? 'overlay' : modeFor(places)) : chosenMode() ?? layerMode(pack)
   replaceWindow()
   refreshTray()
   reportPacks()
@@ -850,7 +851,7 @@ function toPage(channel: string, ...args: unknown[]): void {
 
 ipcMain.handle('config', (event): BodyConfig => (petWin !== undefined && petPack !== undefined && event.sender === petWin.webContents
   ? { mode: 'overlay', platform: process.platform, pack: petPack, her: herSize(petPack, look === undefined ? undefined : cleanPlace(look.place?.pet)), debug, mute: true, pet: true, ...(pixelCells > 0 ? { pixel: pixelCells } : {}) }
-  : { mode, platform: process.platform, pack, her: herSize(), debug, mute, ...(petWin !== undefined ? { bubble: false } : {}), ...(unseen() ? { unseen: true } : {}), ...(pixelCells > 0 ? { pixel: pixelCells } : {}) }))
+  : { mode, platform: process.platform, pack, her: herSize(), debug, mute, ...(petWin !== undefined ? { bubble: false } : {}), ...(unseen() || missingWallpaper() || wallpaperFailed ? { unseen: true } : {}), ...(pixelCells > 0 ? { pixel: pixelCells } : {}) }))
 
 /** 像素化显示, from the brain (her character's setting): a change draws her windows again. */
 let pixelCells = 0

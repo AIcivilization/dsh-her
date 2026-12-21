@@ -115,7 +115,7 @@ export type BodyMessage =
   | { t: 'talk.resume'; id: string }
   | { t: 'talk.open' }
   | { t: 'posture'; cid: string; anchor: string }
-  | { t: 'mode.changed'; cid: string; mode: WindowMode; pos?: { x: number; y: number; screen?: number } }
+  | { t: 'mode.changed'; cid: string; mode: WindowMode; wallpaperFailed?: boolean; pos?: { x: number; y: number; screen?: number } }
   /** Where this body shows her on the desktop and what else it has on (four places, docs/设置页与编排设计.md §13). */
   | { t: 'body.prefs'; places: DeskPlaces; tray: boolean; holdKey: boolean; petScale?: number }
   | { t: 'pack.progress'; id: string; done: number; total: number; step: string }

@@ -626,6 +626,7 @@ function layoutScene(scene: SceneLayout, plateUrl: string): void {
 async function main(): Promise<void> {
   const config = await window.her.config()
   document.body.classList.add(config.mode)
+  if (config.platform === 'win32') document.body.classList.add('win32')
   if (config.pack.layer === 'scene') {
     document.body.classList.add('scene')
     if (config.pack.plateUrl !== undefined) {

@@ -18,7 +18,8 @@
     /* Scene packs: the whole window is the scene, the empty plate behind the clips. */
     body.scene { background: var(--plate) center / cover no-repeat; }
     body.scene #stage { inset: 0; left: 0; width: auto; height: auto; transform: none; aspect-ratio: auto; }
-    /* With its own plate the scene fills the screen; a picture without one is shown whole, never cut. */
+    /* A Windows wallpaper fills the display, including simple clips without a plate. */
+    body.win32.wallpaper.scene #stage :is(video, canvas),
     body.scene.plate video, body.scene.plate canvas { object-fit: cover; }
     body.scene:not(.plate) { background: #000; }
     body.scene #bubble { left: 6vw; right: auto; width: 32vw; bottom: 45vh; justify-content: flex-start; }

@@ -45,7 +45,7 @@ export function PlacesRow({ state, apply }: { state: StateView; apply: Apply }) 
   const set = (change: Partial<StateView['places']>) => void apply(herApi.places(change)).then(ok => {
     if (!ok) return
     if (change.web) window.__herFloat?.setHidden(false)
-    else window.__herFloat?.refresh()
+    else if (change.web !== undefined || change.avatar !== undefined || change.petScale !== undefined) window.__herFloat?.refresh()
   })
   const webOn = chatBackgroundOn(state)
   const tiles: Array<{ key: PlaceKey; label: string; on: boolean; disabled: boolean; note?: string; change: (on: boolean) => Partial<StateView['places']> }> = [
@@ -79,9 +79,15 @@ export function PlacesRow({ state, apply }: { state: StateView; apply: Apply }) 
           </label>
         ))}
       </div>
-      {webOn && !body.web.canBackground
-        ? <p className="her-warn">还没有壁纸场景。给设计图里的「壁纸 · 平时」添加图片或视频后，对话背景就会显示。</p>
-        : <p className="her-muted">「在 dsh 中」把壁纸场景铺在对话后面，可以单独开关。小头像由「dsh对话框上」控制。</p>}
+      {!state.off && offered && p.wallpaper && body.wallpaperFailed && (
+        <p className="her-warn" role="status">
+          Windows 没能把壁纸放到桌面图标后面。
+          <button className="her-btn link" type="button" onClick={() => set({ wallpaper: true })}>重试</button>
+        </p>
+      )}
+      {(webOn || (offered && p.wallpaper)) && !body.web.canBackground
+        ? <p className="her-warn">还没有壁纸场景。请在「设计图 → 壁纸 → 平时」添加图片或视频。</p>
+        : <p className="her-muted">{offered && '「壁纸里」把场景铺在桌面图标后面。'}「在 dsh 中」只设置对话背景，「dsh对话框上」只控制小头像。</p>}
       {webOn && body.web.canBackground && <details className="her-more"><summary>调整对话背景的遮罩和朦胧</summary><VeilSliders state={state} apply={apply} /></details>}
       <div className="her-setrow her-places-size">
         <div><b>桌宠大小</b><span>只调整浮动的桌宠，壁纸和对话背景始终铺满。</span></div>

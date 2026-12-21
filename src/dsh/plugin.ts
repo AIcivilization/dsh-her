@@ -673,6 +673,7 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
   let activePack: string | undefined
   let bodyLook: LookView | undefined
   let bodyMode: WindowMode | undefined
+  let wallpaperFailed = false
   let importStatus: ImportStatus = IDLE_IMPORT
   let lastHeard: { text: string; at: number } | undefined
   let discovery: { url: string; token: string } | undefined
@@ -1038,6 +1039,7 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
         break
       case 'mode.changed':
         bodyMode = message.mode
+        wallpaperFailed = message.wallpaperFailed === true
         break
       case 'body.prefs':
         savePlaces({ wallpaper: message.places.wallpaper, overlay: message.places.overlay, tray: message.tray, holdKey: message.holdKey, ...(message.petScale === undefined ? {} : { petScale: cleanScale(message.petScale) }) })
@@ -1426,6 +1428,7 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
           ...((body === undefined ? webBody.activeId() : activePack) === undefined ? {} : { activePack: body === undefined ? webBody.activeId()! : activePack! }),
           web: { mode: webBody.mode, connected: webBody.connected, show: webShown(), ...webBody.place(), veil: webBody.veil(), ...(webAvatar() === undefined ? {} : { avatar: webAvatar()! }) },
           ...(bodyMode === undefined ? {} : { mode: bodyMode }),
+          ...(body !== undefined && wallpaperFailed ? { wallpaperFailed: true } : {}),
           ...(bodyLook === undefined ? {} : { look: bodyLook }),
           ...(body === undefined ? {} : { screens: body.hello.caps.screens.map(({ w, h, scale }) => ({ w, h, scale })) }),
         },

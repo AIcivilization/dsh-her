@@ -136,6 +136,8 @@ export interface StateView {
     packs: PackSummary[]
     activePack?: string
     mode?: WindowMode
+    /** The desktop could not put the scene behind the icons. The switch stays on for retry. */
+    wallpaperFailed?: boolean
     /** The look on screen, with its scenes (when a look rather than a single pack is chosen). */
     look?: LookView
     /** The web body: she in DSH's own page (no desktop needed). */

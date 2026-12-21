@@ -91,7 +91,8 @@ export function Showcase({ state, onGo }: { state: StateView; onGo: (target: Sho
   const mac = state.platform === 'darwin'
 
   // Each place is in the picture exactly when it is switched on (and she is on).
-  const wallpaperOn = !off && offered && places.wallpaper
+  const wallpaperFailed = !off && offered && places.wallpaper && body.wallpaperFailed
+  const wallpaperOn = !off && offered && places.wallpaper && !wallpaperFailed
   const overlayOn = !off && offered && places.overlay
   const webOn = !off && chatBackgroundOn(state)
   const avatarOn = !off && places.avatar
@@ -129,7 +130,8 @@ export function Showcase({ state, onGo }: { state: StateView; onGo: (target: Sho
       ? { key: 'reply', n: 5, title: '她的回答', side: 'bottom', pos: px(barAt.at.x), at: barAt.at, to: 'speak', shown: true, ...reply }
       : { key: 'reply', n: 5, title: '她的回答', side: 'right', pos: 36, at: bubbleAt?.at ?? { x: 88, y: 30 }, to: 'speak', shown: bubbleAt !== undefined && !off, ...reply },
     { key: 'desktop', n: 6, title: '壁纸里', side: 'right', pos: 16, at: { x: 84, y: 11 }, to: wallpaperOn && desktop === undefined ? 'library' : state.stagePlaying ? 'stage' : 'look', shown: wallpaperOn,
-      ...(offered ? status(wallpaperOn, desktop !== undefined, desktop?.name, '还没有桌面的图或视频') : noDesk) },
+      ...(wallpaperFailed ? { tone: 'warn' as const, text: '壁纸未显示，请在下方重试' }
+        : offered ? status(wallpaperOn, desktop !== undefined, desktop?.name, '还没有桌面的图或视频') : noDesk) },
     { key: 'pet', n: 7, title: '桌面上的她', side: 'right', pos: 63, at: { x: 91.5, y: 68 }, to: overlayOn && pet === undefined ? 'library' : state.stagePlaying ? 'stage' : 'look', shown: overlayOn,
       ...(offered ? status(overlayOn, pet !== undefined, pet?.name, '还没有宠物的图或视频') : noDesk) },
   ]
