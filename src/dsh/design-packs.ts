@@ -9,8 +9,9 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
-import { DESIGN_FORMAT, DESIGN_ROWS, freeName, planDesign, versionAtLeast, type DesignManifest, type DesignPlan, type DesignRow } from '../core/design-pack.ts'
+import { DESIGN_FORMAT, DESIGN_ROWS, freeName, parseDesignManifest, planDesign, versionAtLeast, type DesignManifest, type DesignPlan, type DesignRow } from '../core/design-pack.ts'
 import { MAX_PROMPT_CHARS } from '../core/design-prompts.ts'
+import { communityReadme, inheritCommunity, readCommunity, sourceLink, type Community, type ExportPart, type RightsSource } from '../core/design-credits.ts'
 import type { PixelStyle } from '../core/pixel.ts'
 import { invalidCharacter, saveCharacter, type Character } from '../core/character.ts'
 import { cleanIntro } from '../core/intro.ts'
@@ -49,7 +50,7 @@ export interface DesignDepsDisk {
 export interface DesignPreview {
   token: string
   prompts?: string
-  manifest: Pick<DesignManifest, 'id' | 'name' | 'version' | 'author' | 'license' | 'homepage' | 'description' | 'engine'>
+  manifest: Pick<DesignManifest, 'id' | 'name' | 'version' | 'author' | 'license' | 'homepage' | 'description' | 'engine' | 'community'>
   cover?: string
   character?: { name: string; persona: string }
   stage?: { scenes: number }
@@ -91,6 +92,10 @@ export interface InstalledDesign {
   author: string
   license: string
   homepage?: string
+  community?: Community
+  /** Library ids follow renames and are scoped to the receiving character. */
+  communityMaterials?: string[]
+  communityPixels?: Array<{ id: string; file: string }>
   at: number
   cid?: string
   character?: string
@@ -100,6 +105,26 @@ export interface InstalledDesign {
   intro?: { source: string; when: 'every' | 'daily' }
   background?: { id: string; opacity?: number; look?: { style: PixelStyle } }
   pixels?: number
+}
+
+interface SourceParts {
+  parts: ExportPart[]
+  source: RightsSource
+  backgroundFile?: string
+}
+
+export interface DesignExport {
+  parts: ReadonlySet<ExportPart>
+  id: string
+  name: string
+  author: string
+  version: string
+  license: string
+  description?: string
+  homepage?: string
+  changes?: string
+  /** First publication of a design using third-party materials. */
+  community?: Community
 }
 
 /** Replace a small settings file only after the new contents have been written. */
@@ -152,7 +177,7 @@ export class DesignPacks {
     return {
       token,
       ...(plan.prompts ? { prompts: plan.prompts } : {}),
-      manifest: { id: m.id, name: m.name, version: m.version, author: m.author, license: m.license, ...(m.homepage === undefined ? {} : { homepage: m.homepage }), ...(m.description === undefined ? {} : { description: m.description }), ...(m.engine === undefined ? {} : { engine: m.engine }) },
+      manifest: { id: m.id, name: m.name, version: m.version, author: m.author, license: m.license, ...(m.community ? { community: m.community } : {}), ...(m.homepage === undefined ? {} : { homepage: m.homepage }), ...(m.description === undefined ? {} : { description: m.description }), ...(m.engine === undefined ? {} : { engine: m.engine }) },
       ...(plan.cover !== undefined && coverType !== undefined && plan.cover.data.length <= 2 * 1024 * 1024 ? { cover: `data:${coverType};base64,${Buffer.from(plan.cover.data).toString('base64')}` } : {}),
       ...(m.character === undefined ? {} : { character: { name: m.character.name, persona: m.character.persona.slice(0, 200) } }),
       ...(stage?.stage === undefined ? {} : { stage: { scenes: stage.stage.scenes.length } }),
@@ -175,6 +200,7 @@ export class DesignPacks {
     const { skins } = this.deps
     let library = this.deps.library
     const notes: string[] = []
+    const importedMaterials: string[] = []
     const renamed: Record<string, Record<string, string>> = {}
     const put = (row: DesignRow, only?: string): number => {
       let count = 0
@@ -189,6 +215,10 @@ export class DesignPacks {
         mkdirSync(join(target, '..'), { recursive: true })
         writeFileSync(target, material.data)
         library.cleanSvg(target)
+        if (m.community) {
+          const entry = library.find(row, name)
+          if (entry) importedMaterials.push(entry.material.id)
+        }
         if (name !== material.name) (renamed[row] ??= {})[material.name] = name
         count++
       }
@@ -277,6 +307,11 @@ export class DesignPacks {
       }
     }
     if (pixelIds.size) record.pixels = pixelIds.size
+    if (m.community) {
+      record.community = m.community
+      record.communityMaterials = importedMaterials
+      record.communityPixels = [...pixelIds].map(([file, id]) => ({ id, file }))
+    }
     if (!record.cid && !record.skinId && !record.materials && !record.pixels) throw new Error('没有可安装的内容，请至少选一项')
     if (record.materials > 0) {
       if (!record.cid) record.ownerCid = this.deps.current().cid
@@ -350,7 +385,7 @@ export class DesignPacks {
   list() {
     const installed = this.installed()
     const active = this.active(installed)
-    return { installed, active: active?.key ?? null, prompts: active ? this.prompts(active) : '', exportable: this.exportable() }
+    return { installed, active: active?.key ?? null, prompts: active ? this.prompts(active) : '', exportable: this.exportable(installed) }
   }
 
   private setIntro(cid: string | undefined, intro: NonNullable<InstalledDesign['intro']>): void {
@@ -402,12 +437,61 @@ export class DesignPacks {
     const list = this.installed()
     const record = this.find(key, list)
     writeText(join(this.deps.home, 'designs', '.removed', `${record.key}.json`), JSON.stringify({ ...record, prompts: this.prompts(record) }))
+    // The files and character are retained. Removing a card must not erase attribution.
+    if (record.community) writeText(join(this.deps.home, 'designs', 'credits', `${record.key}.json`), JSON.stringify(record))
     this.saveList(list.filter(d => d.key !== key))
     rmSync(this.promptFile(record), { force: true })
   }
 
+  /** Resolve the actual components, even when a different standalone skin is selected. */
+  private sources(records: InstalledDesign[], stage: Stage | undefined): SourceParts[] {
+    const { cid, character } = this.deps.current()
+    const retained = join(this.deps.home, 'designs', 'credits')
+    const all = [...records]
+    if (existsSync(retained)) for (const file of readdirSync(retained)) {
+      if (/^[\w-]+\.json$/.test(file)) all.push(JSON.parse(readFileSync(join(retained, file), 'utf8')) as InstalledDesign)
+    }
+    if (!all.some(d => d.community)) return []
+    const active = this.active(records)
+    const library = this.deps.library
+    const sheet = library.find('sheet', this.sheetName(character) ?? '')?.material.id
+    const used = new Set<string>()
+    for (const scene of stage?.scenes ?? []) for (const [row, cell] of Object.entries(scene.cells)) {
+      if (row === 'skin' || !cell) continue
+      for (const name of cell.use) {
+        const id = library.find(row, name)?.material.id
+        if (id) used.add(id)
+      }
+    }
+    const skinId = this.deps.skins.current()
+    const intro = library.find('intro', this.deps.intro().source ?? '')?.material.id
+    const bg = this.deps.pixels.worn()
+    const sources: SourceParts[] = []
+    for (const d of all) {
+      if (!d.community) continue
+      const parts: ExportPart[] = []
+      const own = d.cid === cid
+      const files = own || d.ownerCid === cid ? d.communityMaterials ?? [] : []
+      if (own) parts.push('character')
+      if (stage && (own || files.some(f => used.has(f)))) parts.push('stage')
+      if (sheet && files.includes(sheet)) parts.push('sheet')
+      if (intro && files.includes(intro)) parts.push('intro')
+      if (skinId && skinId === d.skinId) parts.push('skin')
+      const backgroundFile = bg && d.communityPixels?.find(p => p.id === bg.id)?.file
+      if (backgroundFile) parts.push('background')
+      if (active?.key === d.key) parts.push('prompts')
+      if (parts.length) sources.push({ parts, backgroundFile, source: { name: d.name, author: d.author, version: d.version,
+        license: d.license, homepage: d.homepage, community: readCommunity(d.community) } })
+    }
+    return sources
+  }
+
   /** What the character of now could go out with, for the page's choices. */
-  exportable(): { character: string; stage?: { scenes: number; materials: number; skipped: string[] }; sheet?: string; skin?: string; intro?: string } {
+  exportable(records = this.installed()): {
+    character: string; stage?: { scenes: number; materials: number; skipped: string[] }
+    sheet?: string; skin?: string; intro?: string; background?: string
+    sources?: Array<{ parts: ExportPart[]; name: string; license: string; licenseUrl: string }>
+  } {
     const { character, dir } = this.deps.current()
     const out: ReturnType<DesignPacks['exportable']> = { character: character.name }
     const stage = new StageStore(dir).load().stage
@@ -422,6 +506,10 @@ export class DesignPacks {
     if (skin !== undefined && skin.skin.builtin !== true) out.skin = skin.skin.name
     const intro = this.deps.intro().source
     if (intro !== undefined && this.deps.library.path('intro', intro) !== undefined) out.intro = intro
+    const bg = this.deps.pixels.worn()
+    if (bg && !bg.id.startsWith('builtin:')) out.background = this.deps.pixels.get(bg.id)?.name
+    const sources = this.sources(records, stage)
+    if (sources.length) out.sources = sources.map(({ parts, source }) => ({ parts, name: source.name, license: source.license, licenseUrl: source.community.licenseUrl }))
     return out
   }
 
@@ -452,7 +540,7 @@ export class DesignPacks {
   }
 
   /** A design pack of the character of now, with the parts chosen. */
-  export(options: { parts: ReadonlySet<'character' | 'stage' | 'sheet' | 'skin' | 'intro' | 'prompts'>; id: string; name: string; author: string; version: string; license: string; description?: string; homepage?: string }): { zip: Uint8Array; skipped: string[] } {
+  export(options: DesignExport): { zip: Uint8Array; skipped: string[] } {
     const { character, dir } = this.deps.current()
     const id = options.id.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'my-design'
     if (id.length < 2) throw new Error('id 太短')
@@ -460,11 +548,22 @@ export class DesignPacks {
     const files: ZipEntry[] = []
     const add = (path: string, data: Uint8Array | string) => files.push({ name: `${id}/${path}`, data: typeof data === 'string' ? new TextEncoder().encode(data) : data })
     const skipped: string[] = []
-    const manifest: Record<string, unknown> = {
+    const records = this.installed()
+    const stage = new StageStore(dir).load().stage
+    const selected = this.sources(records, stage).filter(r => r.parts.some(p => options.parts.has(p)))
+    const sources = selected.map(r => r.source)
+    const community = sources.length
+      ? inheritCommunity(sources, options.license.trim(), options.author.trim(), options.changes?.trim() ?? '')
+      : options.community ? readCommunity(options.community) : undefined
+    const homepage = options.homepage?.trim()
+    if (homepage && (homepage.length > 300 || !sourceLink(homepage))) throw new Error('请填写有效的 HTTPS 主页链接')
+    if (community && (!options.author.trim() || options.author.trim().length > 60 || options.license.trim().length > 200)) throw new Error('请完整填写适配者和许可')
+    const manifest: DesignManifest = {
       format: DESIGN_FORMAT, id, name: options.name.trim().slice(0, 40) || character.name, version: options.version.trim() || '1.0.0',
       author: options.author.trim() || '（没写）', license: options.license.trim(),
       ...(options.description?.trim() ? { description: options.description.trim() } : {}),
-      ...(options.homepage?.trim() && /^https:\/\//.test(options.homepage.trim()) ? { homepage: options.homepage.trim() } : {}),
+      ...(homepage ? { homepage } : {}),
+      ...(community ? { community } : {}),
       engine: this.deps.version.replace(/-.*$/, ''),
     }
     const sheet = this.sheetName(character)
@@ -475,7 +574,6 @@ export class DesignPacks {
       }
     }
     if (options.parts.has('stage')) {
-      const stage = new StageStore(dir).load().stage
       if (stage === undefined) skipped.push('这个人物还没有编排')
       else {
         const used = this.stageMaterials(stage)
@@ -507,11 +605,25 @@ export class DesignPacks {
         manifest.intro = { material: intro.source, when: intro.when }
       }
     }
-    if (manifest.character === undefined && manifest.stage === undefined && manifest.skin === undefined && manifest.intro === undefined && !files.some(f => f.name.includes('/library/'))) throw new Error('没有可以导出的东西')
+    if (options.parts.has('background')) {
+      const bg = this.deps.pixels.worn()
+      if (bg && !bg.id.startsWith('builtin:')) {
+        const original = selected.find(r => r.backgroundFile)?.backgroundFile
+        const file = original && /^[^/\\\u0000-\u001f]{1,77}\.js$/i.test(original) ? original : `${bg.id}.js`
+        add(`pixels/${file}`, this.deps.pixels.code(bg.id)!)
+        manifest.background = { pixel: file, opacity: bg.opacity, style: bg.look.style }
+      } else skipped.push('未启用可导出的自定义像素背景')
+    }
+    if (!manifest.character && !manifest.stage && !manifest.skin && !manifest.intro && !manifest.background && !files.some(f => f.name.includes('/library/'))) throw new Error('没有可以导出的东西')
     if (options.parts.has('prompts')) {
-      const record = this.active(this.installed())
+      const record = this.active(records)
       const text = record && this.prompts(record)
       if (text) add('prompts.md', text)
+    }
+    if (community) {
+      const parsed = parseDesignManifest(manifest)
+      if (!parsed.manifest) throw new Error(parsed.problems.join('；'))
+      add('README.md', communityReadme({ ...manifest, community }))
     }
     files.unshift({ name: `${id}/design.json`, data: new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`) })
     const bytes = files.reduce((n, f) => n + f.data.length, 0)

@@ -18,22 +18,25 @@
 
 </div>
 
-## 听澜与汐音
+## 默认设计包 · 听澜、汐音与小鲸
 
 [![听澜与汐音的桌宠、对话头像和动态壁纸演示](https://aicivilization.github.io/dsh-her/designs/dsh-her-tinglan-xiyin.jpg)](https://aicivilization.github.io/dsh-her/#designs)
 
 **[观看 21.5 秒演示](https://aicivilization.github.io/dsh-her/#designs)** · [下载 MP4](https://aicivilization.github.io/dsh-her/designs/dsh-her-tinglan-xiyin.mp4)
 
-第一次打开「她」，选一个喜欢的角色就能开始。两套都想要，可以全选，再指定先使用谁。也可以导入自己的 ZIP，或选「先跳过，以后自己做」。跳过后，在「制作形象」里从头做，或在「设计包 → 默认设计包」里随时回来选。
+第一次打开「她」，选一个喜欢的角色就能开始。可以勾选多套，再指定先使用谁。也可以导入自己的 ZIP，或选「先跳过，以后自己做」。跳过后，在「制作形象」里从头做，或在「设计包 → 默认设计包」里随时回来选。
 
 | 设计包 | 风格 | 下载 |
 | --- | --- | --- |
 | 听澜 | 真人风格，临窗听海、月下船灯 | [ZIP · 37.2 MB](https://github.com/AIcivilization/dsh-her/releases/download/v0.11.0/tinglan-whale-1.0.1.zip) |
 | 汐音 | 二次元风格，灯塔听潮、晚霞纸船 | [ZIP · 23.3 MB](https://github.com/AIcivilization/dsh-her/releases/download/v0.11.0/xiyin-tide-1.0.0.zip) |
+| 小鲸 · **社区版** | 经典鲸鱼娘，海边值班、趁热开饭 | [ZIP · 11.5 MB](https://github.com/AIcivilization/dsh-her/releases/download/design-whale-maid-community-v1.0.0/whale-maid-community-1.0.0.zip) |
 
-每包含透明桌宠、动态壁纸、对话头像、开机动画、皮肤、三视图和人设。首启按选择下载，手动下载的 ZIP 可直接在「总览 → 添加设计包」里导入。桌面程序就绪后即可看到桌宠。打开「总览 → 在 dsh 中」还能把同一套壁纸铺在对话后面。
+三套都有透明桌宠、对话头像、三幅壁纸、开机动画、皮肤、三视图和人设。听澜与汐音使用动态壁纸，小鲸使用静态插画。首启只下载勾选的包，之后可在「她 → 设计包 → 默认设计包」补装。下载好的 ZIP 可以直接导入，无需解压。
 
-设计包与演示由 **AIcivilization** 创作。仅限个人使用，请保留署名，未经许可不得再分发。插件源代码采用 MIT 许可。
+**小鲸 · 经典鲸鱼娘社区版** 是非官方同人作品。原型「溟月」由 [上善无形](https://www.bilibili.com/opus/1231977657712771073) 创作，女仆版由 [ZipZipPipe](https://space.bilibili.com/4168597) 设计。动画和动作提示词来自 PC2005-cloud 的 [https://github.com/PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)。[AIcivilization](https://github.com/AIcivilization/dsh-her) 适配了场景编排，保留 12 段原动画，新增 AI 辅助绘制的壁纸和三视图、皮肤及像素背景。按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans) 署名、非商业性使用、相同方式共享。公开分享时请保留原项目链接、署名和修改说明。[完整来源及许可正文](https://aicivilization.github.io/dsh-her/designs/whale-maid-community-credits.txt) 同时收录于 ZIP 的 `README.md`。
+
+**听澜、汐音与演示视频** 由 AIcivilization 创作。仅限个人使用，请保留署名，未经许可不得再分发。插件源代码采用 MIT 许可。
 
 ## 她能做什么
 

@@ -7,6 +7,7 @@
 
 import type { ZipEntry } from './zip.ts'
 import { MAX_PROMPT_CHARS, readmePrompts } from './design-prompts.ts'
+import { readCommunity, sourceLink, type Community } from './design-credits.ts'
 import { PIXEL_STYLES, wrapPixelCode, type PixelStyle } from './pixel.ts'
 
 export const DESIGN_FORMAT = 'dsh-her-design@1'
@@ -36,6 +37,8 @@ export interface DesignManifest {
   author: string
   license: string
   homepage?: string
+  /** Only community designs opt in. Existing packs keep their original terms. */
+  community?: Community
   description?: string
   engine?: string
   cover?: string
@@ -66,12 +69,24 @@ export function parseDesignManifest(raw: unknown): { manifest?: DesignManifest; 
   if (author === undefined) problems.push('缺少 author')
   const license = text(v.license, 200)
   if (license === undefined) problems.push('缺少 license：要写清许可，用户装之前要看')
-  if (problems.length > 0 && (id === undefined || name === undefined || license === undefined || v.format !== DESIGN_FORMAT)) return { problems }
-  const manifest: DesignManifest = { format: DESIGN_FORMAT, id: id!, name: name!, version: version ?? '0', author: author ?? '（没写）', license: license! }
+  if (id === undefined || name === undefined || license === undefined || v.format !== DESIGN_FORMAT) return { problems }
+  const manifest: DesignManifest = { format: DESIGN_FORMAT, id, name, version: version ?? '0', author: author ?? '（没写）', license }
   const homepage = text(v.homepage, 300)
   if (homepage !== undefined) {
-    if (/^https:\/\//i.test(homepage)) manifest.homepage = homepage
+    if (sourceLink(homepage)) manifest.homepage = homepage
     else problems.push('homepage 要是 https:// 开头的地址')
+  }
+  if (v.community !== undefined) {
+    // A shortened attribution could lose a contributor, a licence condition or a link.
+    const complete = (input: unknown, value?: string) =>
+      typeof input === 'string' && value !== undefined && input.trim() === value && !/[\u0000-\u001f\u007f]/.test(value)
+    if (!complete(v.name, name) || !complete(v.version, version) || !complete(v.author, author)
+      || !complete(v.license, license) || (v.homepage !== undefined && !complete(v.homepage, manifest.homepage))) {
+      problems.push('社区包的名称、作者、版本、许可或主页缺失、不完整或格式有误')
+      return { problems }
+    }
+    try { manifest.community = readCommunity(v.community, license) }
+    catch (error) { return { problems: [...problems, (error as Error).message] } }
   }
   const description = text(v.description, 400)
   if (description !== undefined) manifest.description = description

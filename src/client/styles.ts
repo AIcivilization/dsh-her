@@ -411,19 +411,33 @@ ${DARK} .her-wechat-word{color:${WECHAT.darkText}}
 .her-table th{color:${MUTED};font-weight:600}
 .her-table code{white-space:nowrap}
 .her-designs .her-card-head{flex-wrap:wrap;gap:8px}
-.her-starters{padding:4px 0}
-.her-starter-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0}
-.her-starter-grid label{border:2px solid ${LINE};border-radius:14px;overflow:hidden;cursor:pointer;background:${FIELD}}
+.her-starters{padding:4px 0;container-type:inline-size}
+.her-starter-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}
+.her-starter-grid label{min-width:0;display:flex;flex-direction:column;border:2px solid ${LINE};border-radius:14px;overflow:hidden;cursor:pointer;background:${FIELD}}
 .her-starter-grid label:hover,.her-starter-grid label.on{border-color:${INK};background:${tint(INK, 9)}}
 .her-starter-grid img:not([hidden]){display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
-.her-starter-grid span{display:flex;align-items:center;flex-wrap:wrap;gap:5px 8px;padding:10px 12px;font-size:13px;color:${MUTED}}
-.her-starter-grid b{color:${TEXT};font-size:16px}
-.her-starter-grid small{margin-left:auto;font-size:12px}
+.her-starter-info{display:flex;flex-direction:column;gap:3px;padding:10px 12px;color:${MUTED};flex:1;min-width:0}
+.her-starter-title,.her-starter-license,.her-starter-authors{display:flex;align-items:center;flex-wrap:wrap;gap:3px 8px}
+.her-starter-title b{color:${TEXT};font-size:16px}
+.her-starter-title strong{background:${tint(INK, 10)};color:${INK};font-size:11px;font-weight:600;border-radius:5px;padding:1px 6px}
+.her-starter-title input[type=checkbox]{margin-left:auto}
+.her-starter-grid small{font-size:12px}
+.her-starter-rights{margin:12px 0;padding:10px 14px;border-left:3px solid ${INK};border-radius:0 10px 10px 0;background:${tint(INK, 5)};color:${MUTED};font-size:12px;line-height:1.7;overflow-wrap:anywhere}
+.her-starter-license b{font-size:13px;color:${TEXT}}
+.her-starter-authors{column-gap:16px;margin:2px 0}
+.her-starter-authors a,.her-starter-license a{white-space:nowrap}
 .her-starters .her-row{flex-wrap:wrap}
 .her-starters .her-select{width:auto}
-.her-starters a{white-space:nowrap}
 .her-starters progress{max-width:38%;accent-color:${INK}}
-@media(max-width:520px){.her-starter-grid{gap:7px}.her-starter-grid span{padding:8px}.her-starter-grid small{margin:0;width:100%}}
+@container(max-width:540px){
+  .her-starter-grid{gap:8px;grid-template-columns:1fr}
+  .her-starter-grid label{flex-direction:row;align-items:center;border-radius:11px}
+  .her-starter-grid img:not([hidden]){width:33%;align-self:stretch;min-height:64px}
+  .her-starter-info{padding:7px 9px}
+  .her-starter-title{column-gap:5px}
+  .her-starter-title b{font-size:14px}
+  .her-starter-rights{padding:9px 10px}
+}
 .her-designs h2 small{font-weight:400;color:${MUTED}}
 .her-design-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:8px;max-height:245px;overflow:auto;padding:2px}
 .her-design-option{display:flex;align-items:center;gap:6px;padding-right:10px;border-radius:11px;border:1px solid ${LINE};background:${FIELD}}
@@ -447,6 +461,17 @@ ${DARK} .her-wechat-word{color:${WECHAT.darkText}}
 .her-design-cover{flex:none;width:200px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;background:${FIELD}}
 .her-design-license{display:inline-flex;gap:8px;align-items:baseline;margin-top:6px!important;padding:4px 10px;border-radius:8px;background:${tint(WARN, 14)}}
 .her-design-license b{color:${WARN}}
+.her-license-table{overflow:auto}
+.her-credits{margin:12px 0;padding:12px 14px;border:1px solid ${LINE};border-radius:12px;background:${tint(INK, 4)};font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.her-credits summary{cursor:pointer;color:${INK};font-weight:600}
+.her-credits a{color:${INK};font-weight:500}
+.her-credits-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:10px 0}
+.her-credit{display:grid;grid-template-columns:minmax(80px,24%) 1fr;gap:12px;padding:8px 0;border-top:1px solid ${LINE}}
+.her-credit:last-of-type{margin-bottom:8px}
+.her-credit>span,.her-credit small{color:${MUTED}}
+.her-credits ul{margin:4px 0 8px;padding-left:20px}
+.her-credits pre{max-height:240px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:inherit}
+.her-design-head>div,.her-design-form label,.her-design-form input,.her-design-form select{min-width:0;overflow-wrap:anywhere}
 .her-design-parts{margin:10px 0}
 label.her-setrow{display:flex!important;width:100%;cursor:pointer}
 .her-setrow.sub{padding-left:22px}

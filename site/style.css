@@ -113,7 +113,7 @@ code { font: 0.9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; bac
 .sub { margin: 0 0 24px; color: var(--muted); }
 .more { margin: 20px 0 0; color: var(--muted); }
 
-/* Official design packs */
+/* Starter design packs */
 .designs { background: linear-gradient(155deg, color-mix(in srgb, var(--accent) 6%, var(--band)), var(--band)); border-bottom: 1px solid var(--line); }
 .design-eyebrow { margin: 0 0 5px; font-size: 13px; font-weight: 600; color: var(--accent); letter-spacing: .12em; }
 .design-show { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(365px, 1fr); align-items: start; gap: 28px; }
@@ -128,6 +128,11 @@ code { font: 0.9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; bac
 .design-download img { width: 32%; height: auto; border-radius: 8px; }
 .design-download span { color: var(--muted); font-size: 13px; }
 .design-download strong { color: var(--text); font-size: 18px; }
+.design-download em { display: inline-block; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); font-size: 12px; line-height: 1.6; font-weight: 600; font-style: normal; padding: 0 6px; border-radius: 5px; }
+.design-community { margin-top: 22px; padding: 14px 18px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.design-community h3 { margin: 0; color: var(--text); font-size: 17px; }
+.design-community p { margin: 4px 0 0; }
+.design-community ul { display: flex; flex-wrap: wrap; list-style: none; margin: 6px 0; padding: 0; gap: 4px 20px; }
 .design-download small { display: block; font-size: 12px; }
 .design-download b { padding: 6px 9px; margin-left: auto; font-weight: 600; font-size: 13px; white-space: nowrap; }
 @media (max-width: 920px) { .design-show { grid-template-columns: 1fr; gap: 22px; } }

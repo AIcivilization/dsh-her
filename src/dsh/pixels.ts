@@ -41,6 +41,16 @@ export class Pixels {
     this.bgFile = background ?? join(home, 'pixel-background.json')
   }
 
+  /** A duplicate import still needs to fit the 40-character background id. */
+  private freeId(base: string): string {
+    let id = base
+    for (let n = 2; existsSync(join(this.root, id)); n++) {
+      const suffix = `-${n}`
+      id = base.replace(/-\d+$/, '').slice(0, 40 - suffix.length) + suffix
+    }
+    return id
+  }
+
   list(): PixelEntry[] {
     const own: PixelEntry[] = []
     if (existsSync(this.root)) {
@@ -96,8 +106,7 @@ export class Pixels {
     if (wrapped.script === undefined) throw new Error(wrapped.problems.join('；'))
     const { info, problems } = cleanPixelInfo(input.info)
     if (info === undefined) throw new Error(problems.join('；'))
-    let id = existing ?? [input.name, info.name].map(pixelId).find(n => n !== '') ?? `pixel-${Date.now().toString(36)}`
-    if (existing === undefined) for (let n = 2; existsSync(join(this.root, id)); n++) id = `${id.replace(/-\d+$/, '')}-${n}`
+    const id = existing ?? this.freeId([input.name, info.name].map(pixelId).find(n => n !== '') ?? `pixel-${Date.now().toString(36)}`)
     const dir = join(this.root, id)
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, 'anim.js'), input.code)
@@ -117,8 +126,7 @@ export class Pixels {
   addUntried(name: string, code: string): string {
     const wrapped = wrapPixelCode(code)
     if (wrapped.script === undefined) throw new Error(wrapped.problems.join('；'))
-    let id = pixelId(name) || `pixel-${Date.now().toString(36)}`
-    for (let n = 2; existsSync(join(this.root, id)); n++) id = `${id.replace(/-\d+$/, '')}-${n}`
+    const id = this.freeId(pixelId(name) || `pixel-${Date.now().toString(36)}`)
     const dir = join(this.root, id)
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, 'anim.js'), code)

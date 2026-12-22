@@ -12,6 +12,8 @@ import { changingCharacter } from './Characters.tsx'
 import { PackPrompts } from './PackPrompts.tsx'
 import { StarterPicker } from './StarterPicker.tsx'
 import { sameDesign } from '../core/starter-designs.ts'
+import { communityAttribution, communityReadme, sourceLink } from '../core/design-credits.ts'
+import { CopyButton } from './MaterialGuide.tsx'
 import type { Section } from './settings-nav.ts'
 import { uploadFile, type UploadProgress } from './upload.ts'
 import type { Apply } from './parts.tsx'
@@ -20,6 +22,31 @@ const SPEC = 'https://github.com/AIcivilization/dsh-her/blob/main/docs/设计包
 const LICENSES = ['仅个人使用，不许转发', 'CC BY 4.0', 'CC BY-SA 4.0', 'CC BY-NC 4.0', 'CC BY-NC-SA 4.0', 'MIT']
 const ROW_LABEL: Record<string, string> = { avatar: '头像', desktop: '桌面', pet: '宠物', intro: '开机动画', sheet: '三视图' }
 const mb = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`)
+
+function CommunityCredits({ pack, preview = false }: { pack: DesignPreview['manifest']; preview?: boolean }) {
+  const c = pack.community
+  if (!c) return null
+  return <details className="her-credits" open={preview}>
+    <summary>社区设计包 · {pack.name} · 署名与来源</summary>
+    {!preview && <p>制包署名 · {pack.author} · {pack.version}
+      {sourceLink(pack.homepage) && <> · <a href={pack.homepage} target="_blank" rel="noreferrer">主页 ↗</a></>}</p>}
+    <div className="her-credits-row">
+      <a href={sourceLink(c.licenseUrl)} target="_blank" rel="noreferrer">{pack.license} ↗</a>
+      <CopyButton text={communityAttribution({ ...pack, community: c })} label="复制发布署名" primary={false} />
+    </div>
+    {c.credits.map((credit, index) => <div key={index} className="her-credit">
+      <span>{credit.role}</span>
+      <div><a href={sourceLink(credit.source)} target="_blank" rel="noreferrer">{credit.author} ↗</a>
+        {credit.work && <div>{credit.work}</div>}{credit.license && <small>{credit.license}</small>}</div>
+    </div>)}
+    <b>修改记录</b>
+    <ul>{c.changes.map((change, index) => <li key={index}>{change}</li>)}</ul>
+    {c.notice && <details><summary>版权说明与附注</summary><pre>{c.notice}</pre>
+      <CopyButton text={communityReadme({ ...pack, community: c })} label="复制完整版权说明" primary={false} />
+    </details>}
+    <p className="her-faint">署名和来源由制包者提供。再次导出相关内容时会保留这些记录。</p>
+  </details>
+}
 
 /** Shared by the current pack picker and the material prompts in the design map. */
 export function useDesigns(section: Section) {
@@ -147,7 +174,7 @@ export function DesignPacks({ state, apply, designs, go, compact = false, skip }
               <button className="her-btn small primary" disabled={locked} onClick={() => file.current?.click()}>＋ 添加设计包</button>
             </span>
           </div>
-          {!compact && !p && <details className="her-more" open={list?.installed.length === 0 || !!state.starter}><summary>默认设计包 · 听澜与汐音</summary>{picker}</details>}
+          {!compact && !p && <details className="her-more" open={list?.installed.length === 0 || !!state.starter}><summary>默认设计包 · 听澜、汐音、小鲸（社区版）</summary>{picker}</details>}
         </>}
         <input ref={file} type="file" accept=".zip,application/zip" hidden onChange={e => { void choose(e.target.files); e.target.value = '' }} />
         {error && <p className="her-danger" role="alert">{error} <button className="her-btn small" onClick={() => void load()}>重试</button></p>}
@@ -164,7 +191,7 @@ export function DesignPacks({ state, apply, designs, go, compact = false, skip }
                   <button className="her-design-use" disabled={locked || !!missing} aria-pressed={active} onClick={() => void usePack(pack)}
                     title={missing ? '人物已移走' : `${active ? '重新应用' : '应用'}「${pack.name}」 · ${new Date(pack.at).toLocaleString()}`}>
                     <b>{pack.name}</b>
-                    <small>{missing ? '人物已移走' : active ? '✓ 正在使用' : pack.character ?? (pack.skinId ? '皮肤' : pack.intro ? '开机动画' : pack.background ? '像素背景' : '素材')} · {pack.version} · {pack.materials} 个素材</small>
+                    <small>{pack.community && '社区 · '}{missing ? '人物已移走' : active ? '✓ 正在使用' : pack.character ?? (pack.skinId ? '皮肤' : pack.intro ? '开机动画' : pack.background ? '像素背景' : '素材')} · {pack.version} · {pack.materials} 个素材</small>
                   </button>
                   <button className="her-btn small" disabled={locked} aria-label={`删除设计包「${pack.name}」`} onClick={() => void remove(pack)}>删除</button>
                 </div>
@@ -186,10 +213,12 @@ export function DesignPacks({ state, apply, designs, go, compact = false, skip }
                 <p className="her-design-license"><b>许可</b>{p.manifest.license}</p>
               </div>
             </div>
+            <CommunityCredits pack={p.manifest} preview />
             {p.newer !== undefined && <p className="her-warn">这个设计包是给 dsh-her {p.newer} 以上做的，你装的是 {state.version}：有的地方可能用不上，最好先更新。</p>}
             {p.prompts && <div className="her-row">
               <span className="her-muted">包含制作提示词，可随包保存。</span>
-              {current && sameDesign(current, p.manifest) && (
+              {current && sameDesign(current, p.manifest) && (!p.manifest.community
+                || (current.license === p.manifest.license && JSON.stringify(current.community) === JSON.stringify(p.manifest.community))) && (
                 <button className="her-btn small" disabled={busy} onClick={async () => {
                   if (list?.prompts && !window.confirm('用原包里的提示词替换当前包已保存的提示词？')) return
                   if (await savePrompts(p.prompts!)) setPreview(undefined)
@@ -245,9 +274,10 @@ export function DesignPacks({ state, apply, designs, go, compact = false, skip }
         <section className="her-card">
           <h2>作者和许可</h2>
           <p className="her-muted">别人的设计，用的时候请按它的许可注明出处。</p>
-          <table className="her-table">
+          {list.installed.filter(d => d.community).map(d => <CommunityCredits key={d.key} pack={d} />)}
+          {list.installed.some(d => !d.community) && <div className="her-license-table"><table className="her-table">
             <thead><tr><th>名字</th><th>作者</th><th>许可</th><th>装了什么</th></tr></thead>
-            <tbody>{list.installed.map(d => (
+            <tbody>{list.installed.filter(d => !d.community).map(d => (
               <tr key={d.key}>
                 <td>{d.homepage === undefined ? d.name : <a href={d.homepage} target="_blank" rel="noreferrer">{d.name}</a>} <span className="her-faint">{d.version}</span></td>
                 <td>{d.author}</td>
@@ -255,20 +285,21 @@ export function DesignPacks({ state, apply, designs, go, compact = false, skip }
                 <td>{[d.character === undefined ? '' : `人物「${d.character}」`, d.skinId === undefined ? '' : '皮肤', d.materials > 0 ? `${d.materials} 个素材` : ''].filter(Boolean).join('、') || '—'}<br /><span className="her-faint">{new Date(d.at).toLocaleDateString()}</span></td>
               </tr>
             ))}</tbody>
-          </table>
+          </table></div>}
         </section>
       )}
 
-      {!compact && list !== undefined && <ExportCard list={list} state={state} />}
+      {!compact && list !== undefined && <ExportCard key={state.cid + '/' + list.active} list={list} />}
     </>
   )
 }
 
 /** The character of now as a 设计包: choose the parts, say who made it and under what licence. */
-function ExportCard({ list, state }: { list: DesignsList; state: StateView }) {
+function ExportCard({ list }: { list: DesignsList }) {
   const e = list.exportable
   const [parts, setParts] = useState<Record<string, boolean>>({ character: true, stage: true, sheet: true, skin: false, intro: false })
   const [form, setForm] = useState({ name: e.character, id: '', author: '', version: '1.0.0', license: LICENSES[0]!, description: '' })
+  const [credit, setCredit] = useState({ enabled: false, sourceAuthor: '', sourceUrl: '', sourceRole: '', changes: '', homepage: '' })
   useEffect(() => setForm(f => ({ ...f, name: e.character })), [e.character])
   const available: Array<{ key: string; label: string; text: string; ok: boolean }> = [
     { key: 'character', label: `人设：${e.character}`, text: '名字、人设、称呼、声音。不带模型、记忆和对话。', ok: true },
@@ -276,33 +307,62 @@ function ExportCard({ list, state }: { list: DesignsList; state: StateView }) {
     { key: 'sheet', label: '三视图', text: e.sheet === undefined ? '素材库里还没有她的三视图。' : `「${e.sheet}」`, ok: e.sheet !== undefined },
     { key: 'skin', label: '现在的皮肤', text: e.skin === undefined ? '现在用的不是你自己的皮肤。' : `「${e.skin}」`, ok: e.skin !== undefined },
     { key: 'intro', label: '开机动画', text: e.intro === undefined ? '开机动画不是素材库里的。' : `「${e.intro}」`, ok: e.intro !== undefined },
+    { key: 'background', label: '自定义像素背景', text: e.background ? `「${e.background}」` : '没有启用自定义像素背景。', ok: !!e.background },
     { key: 'prompts', label: '当前设计包提示词', text: list.prompts ? '包含全部已保存的制作提示词，请先确认有权分享。' : '当前没有已保存的制作提示词。', ok: !!list.prompts },
   ]
   const chosen = available.filter(a => a.ok && parts[a.key]).map(a => a.key)
-  const canExport = chosen.some(key => key !== 'prompts')
+  const selected = e.sources?.filter(s => s.parts.some(p => chosen.includes(p))) ?? []
+  const inherited = selected[0]
+  const conflict = selected.some(s => s.license !== inherited?.license || s.licenseUrl !== inherited.licenseUrl)
+  const community = !!inherited || credit.enabled
+  const license = inherited?.license ?? form.license
+  const licenseUrl = inherited?.licenseUrl ?? (license.startsWith('CC ') ? `https://creativecommons.org/licenses/${license.split(' ')[1]!.toLowerCase()}/4.0/` : '')
+  const warning = conflict ? '所选社区素材的许可不同，请分开导出。'
+    : credit.homepage && !sourceLink(credit.homepage) ? '请填写有效的 HTTPS 主页链接。'
+    : !chosen.some(key => key !== 'prompts') ? '请先选择要导出的内容。'
+    : community && (!form.author.trim() || !credit.changes.trim()) ? '请填写本次适配者和改动说明。'
+    : !inherited && community && (!credit.sourceAuthor.trim() || !sourceLink(credit.sourceUrl) || !credit.sourceRole.trim() || !licenseUrl) ? '请补全原作者、贡献、HTTPS 来源和许可。' : ''
+  const canExport = !warning
   const id = (form.id || form.name).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')
-  const href = `/api/dsh-her/web/design-export?${new URLSearchParams({ parts: chosen.join(','), id: id.length >= 2 ? id : `her-${Date.now().toString(36)}`, name: form.name, author: form.author, version: form.version, license: form.license, description: form.description })}`
+  const href = `/api/dsh-her/web/design-export?${new URLSearchParams({ parts: chosen.join(','), id: id.length >= 2 ? id : `her-${Date.now().toString(36)}`, name: form.name, author: form.author, version: form.version, license, description: form.description, homepage: credit.homepage,
+    ...(community ? { changes: credit.changes } : {}),
+    ...(!inherited && community ? { community: '1', sourceAuthor: credit.sourceAuthor, sourceUrl: credit.sourceUrl, sourceRole: credit.sourceRole, licenseUrl } : {}) })}`
   return (
     <section className="her-card">
       <h2>把现在的她导出成设计包</h2>
-      <p className="her-muted">从现在这个人物（{state.character.name}）导出一个 zip：别人在自己的「设计包」里装进来，就是一个一样的她。图片、视频如果是别人的，要有对方的许可才能发出去。</p>
+      <p className="her-muted">选择要随「{e.character}」导出的内容。分享前请确认拥有所选素材和提示词的相应权限。</p>
       {available.map(a => (
         <label key={a.key} className={`her-setrow${a.ok ? '' : ' her-off'}`}>
           <div><b>{a.label}</b><span>{a.text}</span></div>
           <input type="checkbox" disabled={!a.ok} checked={a.ok && parts[a.key] === true} onChange={ev => setParts(x => ({ ...x, [a.key]: ev.target.checked }))} />
         </label>
       ))}
+      {inherited
+        ? <div className="her-credits"><b>沿用社区授权</b><p>{selected.map(s => s.name).join('、')} · <a href={sourceLink(inherited.licenseUrl)} target="_blank" rel="noreferrer">{license} ↗</a></p>
+          原署名、来源和修改记录会随包导出。只需补充这次的改动。</div>
+        : <label className="her-check"><input type="checkbox" checked={credit.enabled} onChange={ev => {
+          const enabled = ev.target.checked
+          setCredit(c => ({ ...c, enabled }))
+          setForm(f => ({ ...f, license: enabled ? 'CC BY-NC-SA 4.0' : LICENSES[0]! }))
+        }} />制作社区设计包，注明外部作品和来源</label>}
       <div className="her-design-form">
+        {community && !inherited && <>
+          <label>原作者<input className="her-input" value={credit.sourceAuthor} maxLength={120} onChange={ev => setCredit(c => ({ ...c, sourceAuthor: ev.target.value }))} /></label>
+          <label>贡献或作品<input className="her-input" placeholder="例如角色立绘" value={credit.sourceRole} maxLength={80} onChange={ev => setCredit(c => ({ ...c, sourceRole: ev.target.value }))} /></label>
+          <label>原作来源<input className="her-input" placeholder="https://" value={credit.sourceUrl} maxLength={1200} onChange={ev => setCredit(c => ({ ...c, sourceUrl: ev.target.value }))} /></label>
+        </>}
         <label>名字<input className="her-input" value={form.name} maxLength={40} onChange={ev => setForm(f => ({ ...f, name: ev.target.value }))} /></label>
         <label>id（英文、数字、-）<input className="her-input" value={form.id} placeholder={id || 'my-her'} maxLength={40} onChange={ev => setForm(f => ({ ...f, id: ev.target.value }))} /></label>
-        <label>作者<input className="her-input" value={form.author} maxLength={60} onChange={ev => setForm(f => ({ ...f, author: ev.target.value }))} /></label>
+        <label>{community ? '本次适配者' : '作者'}<input className="her-input" value={form.author} maxLength={60} onChange={ev => setForm(f => ({ ...f, author: ev.target.value }))} /></label>
         <label>版本<input className="her-input" value={form.version} maxLength={20} onChange={ev => setForm(f => ({ ...f, version: ev.target.value }))} /></label>
-        <label>许可<select className="her-select" value={form.license} onChange={ev => setForm(f => ({ ...f, license: ev.target.value }))}>{LICENSES.map(l => <option key={l} value={l}>{l}</option>)}</select></label>
+        <label>许可<select className="her-select" disabled={!!inherited} value={license} onChange={ev => setForm(f => ({ ...f, license: ev.target.value }))}>{(inherited ? [license] : community ? LICENSES.filter(s => s.startsWith('CC ')) : LICENSES).map(l => <option key={l} value={l}>{l}</option>)}</select></label>
+        <label>本次作品主页（选填）<input className="her-input" placeholder="https://" value={credit.homepage} maxLength={300} onChange={ev => setCredit(c => ({ ...c, homepage: ev.target.value }))} /></label>
+        {community && <label className="wide">本次改动<input className="her-input" value={credit.changes} placeholder="例如调整出场顺序，未改动可写原样收录" maxLength={400} onChange={ev => setCredit(c => ({ ...c, changes: ev.target.value }))} /></label>}
         <label className="wide">说明<input className="her-input" value={form.description} maxLength={400} placeholder="一两句话：这是一个什么样的她" onChange={ev => setForm(f => ({ ...f, description: ev.target.value }))} /></label>
       </div>
       <div className="her-row">
         <a className={`her-btn primary${canExport ? '' : ' disabled'}`} aria-disabled={!canExport} href={canExport ? href : undefined} download={`${form.name || 'her'}.zip`}>导出（zip）</a>
-        <span className="her-faint">{canExport ? '之后可以照着标准文档再改 design.json，比如加一张封面 cover.png。' : '请至少选择一项人设、编排、三视图、皮肤或开机动画。'}</span>
+        <span className={canExport ? 'her-faint' : 'her-warn'} role="status">{warning || (community ? '请核对原作的许可范围。提示词须单独勾选。' : '可以在 ZIP 中添加封面 cover.png。')}</span>
       </div>
     </section>
   )

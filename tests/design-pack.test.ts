@@ -5,13 +5,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { freeName, parseDesignManifest, planDesign, versionAtLeast } from '../src/core/design-pack.ts'
+import { communityAttribution } from '../src/core/design-credits.ts'
 import { designPrompts, MAX_PROMPT_CHARS, promptsForMaterial, readmePrompts } from '../src/core/design-prompts.ts'
 import { makeZip, readZip } from '../src/core/zip.ts'
 import { loadCharacter, saveCharacter, type Character } from '../src/core/character.ts'
 import { Characters } from '../src/dsh/characters.ts'
 import { DesignPacks } from '../src/dsh/design-packs.ts'
-import { checkedZip, StarterDesigns } from '../src/dsh/starter-designs.ts'
-import { STARTER_AUTHOR, STARTER_LICENSE, STARTERS, sameDesign, type Starter } from '../src/core/starter-designs.ts'
+import { checkedZip, starterCover, StarterDesigns } from '../src/dsh/starter-designs.ts'
+import { STARTER_AUTHOR, STARTER_LICENSE, STARTERS, WHALE_STARTER, matchesStarter, sameDesign, type Starter } from '../src/core/starter-designs.ts'
 import { Library } from '../src/dsh/library.ts'
 import { Skins } from '../src/dsh/skins.ts'
 import { Pixels } from '../src/dsh/pixels.ts'
@@ -64,14 +65,36 @@ function engine() {
 
 const allParts = { character: true, switchTo: false, skin: true, wearSkin: false, intro: true, setIntro: false, materials: true }
 
-function starterZip(item: Starter) {
-  const data = { ...manifest, id: item.id, author: STARTER_AUTHOR, license: STARTER_LICENSE, version: item.version,
-    character: { ...manifest.character, name: item.name } }
+function starterZip(item: Starter, overrides: Record<string, unknown> = {}) {
+  const data = { ...manifest, id: item.id, author: item.author, license: item.license, version: item.version,
+    character: { ...manifest.character, name: item.name },
+    ...(item.community && {
+      homepage: item.community.source,
+      community: { ...item.community, notice: '原版权说明', changes: ['编排调整'] },
+      background: { pixel: '饭团.js', opacity: 0.13 },
+    }), ...overrides }
   return makeZip([
     ...readZip(pack()).map(f => f.name.endsWith('design.json') ? { ...f, data: bytes(JSON.stringify(data)) } : f),
     { name: 'sakura-sugar/library/pet/待机.webm', data: bytes('pet') },
+    ...(item.community ? [
+      { name: 'sakura-sugar/prompts.md', data: bytes('## 饭团\n一颗饭团在海上') },
+      { name: 'sakura-sugar/pixels/饭团.js', data: bytes(BUILTIN_PIXELS[0]!.code) },
+    ] : []),
   ])
 }
+
+test('starter cover requests only accept an id from the checked catalog', async () => {
+  for (const id of ['', '../package.json', 'https://example.org/photo.jpg']) {
+    assert.equal((await starterCover(id)).status, 404)
+  }
+  const response = await starterCover(WHALE_STARTER.id)
+  if (response.redirected || response.status === 302) {
+    assert.equal(response.headers.get('location'), 'https://aicivilization.github.io/dsh-her/designs/whale-maid-community.jpg')
+  } else {
+    assert.equal(response.headers.get('content-type'), 'image/jpeg')
+    assert.equal(createHash('sha256').update(new Uint8Array(await response.arrayBuffer())).digest('hex'), WHALE_STARTER.coverSha256)
+  }
+})
 
 test('a starter download checks the size and hash before any archive is opened', async () => {
   const file = { size: 3, sha256: createHash('sha256').update('abc').digest('hex') }
@@ -100,7 +123,63 @@ test('starter choice accepts only listed ids and never downloads anything on an 
   assert.equal(sameDesign({ ...a, author: STARTER_AUTHOR }, { ...a, version: '2', author: STARTER_AUTHOR }), false)
 })
 
-test('one or both starters install once in the chosen order, preserving the first on failure and retry', async () => {
+test('community starter keeps distinct credits, enables its own background and coexists with both originals', async () => {
+  const e = engine()
+  const starters = new StarterDesigns()
+  const [a, b, whale] = STARTERS
+  const has = (cid: string) => e.people.list().some(p => p.cid === cid)
+  const before = e.pixels.setBackground({ on: true, id: 'builtin:tail', opacity: 0.3 })
+  const order = [whale.id, b.id, a.id]
+  const fetched: string[] = []
+  const load = async (item: Starter) => { fetched.push(item.id); return starterZip(item) }
+  const first = await starters.install(order, e.designs, has, load)
+  assert.deepEqual(fetched, order)
+  assert.equal(first.character, '小鲸')
+  assert.equal(first.license, 'CC BY-NC-SA 4.0')
+  assert.notEqual(first.license, STARTER_LICENSE)
+  assert.equal(first.author, whale.author)
+  assert.equal(first.homepage, 'https://github.com/PC2005-cloud/dsh-pet')
+  assert.deepEqual(first.community?.credits, whale.community.credits)
+  assert.ok(first.background?.id)
+  assert.equal(new Pixels(e.home, backgroundFileOf(e.home, first.cid!)).worn()?.id, first.background.id)
+  assert.deepEqual(e.pixels.background(), before)
+  assert.equal(e.designs.installed().filter(d => !d.community && d.license === STARTER_LICENSE).length, 2)
+  assert.equal((await starters.install([a.id, whale.id], e.designs, has, load)).character, a.name)
+  assert.equal((await starters.install([whale.id], e.designs, has, load)).key, first.key)
+  assert.deepEqual(fetched, order)
+  e.people.use(first.cid!)
+  assert.match(e.designs.list().prompts, /一颗饭团/)
+})
+
+test('the community starter rejects mismatched licences, authors, sources or incomplete metadata before writing a character', async () => {
+  const e = engine()
+  const starters = new StarterDesigns()
+  const item = WHALE_STARTER
+  const c = { ...item.community, changes: ['编排调整'], notice: '原版权说明' }
+  for (const override of [
+    { author: STARTER_AUTHOR }, { license: STARTER_LICENSE }, { community: undefined },
+    { homepage: 'https://example.org/other' }, { community: { ...c, credits: c.credits.slice(1) } },
+    { community: { ...c, credits: c.credits.map(row => ({ ...row, source: 'https://example.org' })) } },
+    { community: { ...c, notice: undefined } }, { background: undefined },
+  ]) await assert.rejects(starters.install([item.id], e.designs, () => true, async s => starterZip(s, override)), /内容与说明不符/)
+  assert.equal(e.people.list().length, 1)
+  assert.equal(e.designs.installed().length, 0)
+  assert.equal(sameDesign(item, { ...item, author: STARTER_AUTHOR }), false)
+  assert.equal(matchesStarter(item, { ...item, community: undefined }, true), false)
+  const legacy = { ...STARTERS[0], author: STARTERS[0].previousAuthor, license: '旧版个人许可' }
+  assert.equal(matchesStarter(STARTERS[0], legacy, true), true)
+  assert.equal(matchesStarter(STARTERS[0], legacy), false)
+})
+
+test('a hand-imported community starter can be used without downloading it twice', async () => {
+  const e = engine()
+  const { record } = e.designs.apply(e.designs.preview(starterZip(WHALE_STARTER)).token, { ...allParts, pixels: true, pixelBackground: true })
+  const first = await new StarterDesigns().install([WHALE_STARTER.id], e.designs, () => true, async () => assert.fail('unexpected download'))
+  assert.equal(record.key, first.key)
+  assert.equal(e.people.list().length, 2)
+})
+
+test('one or both original starters install once in the chosen order, preserving the first on failure and retry', async () => {
   const e = engine()
   const starters = new StarterDesigns()
   const [a, b] = STARTERS
@@ -352,4 +431,149 @@ test('the character of now goes out as a design pack that comes back in as the s
   const back = other.designs.apply(other.designs.preview(zip).token, { character: true, switchTo: false, skin: false, wearSkin: false, intro: false, setIntro: false, materials: true })
   assert.equal(loadCharacter(join(other.charactersDir, back.record.cid!), her).persona, '你是小禾。')
   assert.throws(() => e.designs.export({ parts: new Set(), id: 'x-y', name: 'x', author: '', version: '1', license: 'MIT' }), /没有可以导出/)
+})
+
+const community = {
+  licenseUrl: 'https://creativecommons.org/licenses/by-nc-sa/4.0/',
+  credits: [
+    { author: '原作者', role: '角色设计', source: 'https://example.org/character', work: '樱花糖原画' },
+    { author: '动画师', role: '动画', source: 'https://example.org/anim', license: 'CC BY-NC-SA 4.0' },
+  ],
+  changes: ['为角色绘制动画'],
+  notice: '© 原作者\n## 提示词\n这是版权声明中的标题。\n<img src="x">',
+}
+const adapted = { id: 'sakura-two', name: '新设计', author: '小明', version: '1.1.0', license: manifest.license, changes: '调整播放顺序' }
+const communityZip = (extra: Record<string, unknown> = {}) => makeZip(readZip(pack([
+  { name: 'sakura-sugar/prompts.md', data: bytes('## 发呆\n不随署名公开的提示词') },
+])).map(f => f.name.endsWith('/design.json')
+  ? { ...f, data: bytes(JSON.stringify({ ...manifest, community, homepage: 'https://example.org/pack', ...extra })) } : f))
+
+test('malformed community attribution cannot silently fall back to a regular pack', () => {
+  const e = engine()
+  for (const invalid of [null, {}, { ...community, changes: [] }, { ...community, credits: [] },
+    { ...community, credits: [null] }, { ...community, credits: [{ ...community.credits[0], role: '' }] },
+    { ...community, licenseUrl: 'javascript:alert(1)' }, { ...community, notice: 'x'.repeat(65537) },
+    { ...community, licenseUrl: 'https://creativecommons.org/licenses/by/4.0/' },
+    ...['http://example.org', 'https://u:p@example.org', 'https:///nohost', 'https://x\\y', 'data:text/html,x'].map(source =>
+      ({ ...community, credits: [{ ...community.credits[0], source }] }))]) {
+    assert.throws(() => e.designs.preview(communityZip({ community: invalid })), /社区/)
+  }
+  for (const extra of [{ author: '' }, { author: 'A'.repeat(61) }, { version: 'A'.repeat(21) },
+    { name: 'A'.repeat(41) }, { license: 'MIT\nCC' }, { homepage: 'https://x/' + 'y'.repeat(300) }]) {
+    assert.throws(() => e.designs.preview(communityZip(extra)), /社区/)
+  }
+  assert.equal(e.designs.installed().length, 0)
+  assert.equal(e.designs.preview(pack()).manifest.community, undefined)
+})
+
+test('community re-export retains all authors, original notice and history separately from private prompts', () => {
+  const e = engine()
+  const preview = e.designs.preview(communityZip())
+  assert.deepEqual(preview.manifest.community, community)
+  const { record } = e.designs.apply(preview.token, allParts)
+  assert.deepEqual(e.designs.installed()[0]?.community, community)
+  assert.equal(e.designs.exportable().sources, undefined, 'the other character has no linked content')
+  e.people.use(record.cid!)
+  e.designs.use(record.key)
+  e.designs.savePrompts(record.key, '## 发呆\n已编辑的私人提示词')
+  const opts = { ...adapted, parts: new Set(['character', 'stage', 'sheet', 'skin', 'intro'] as const) }
+  assert.throws(() => e.designs.export({ ...opts, author: ' ' }), /适配者/)
+  assert.throws(() => e.designs.export({ ...opts, changes: undefined }), /改动说明/)
+  assert.throws(() => e.designs.export({ ...opts, license: 'MIT', community }), /许可/)
+  const files = readZip(e.designs.export(opts).zip)
+  const readme = new TextDecoder().decode(files.find(f => f.name.endsWith('/README.md'))!.data)
+  assert.ok(readme.includes('    <img') && readme.includes('https://example.org/anim'))
+  assert.ok(files.every(f => !new TextDecoder().decode(f.data).includes('已编辑的私人提示词')))
+  const { plan } = planDesign(files)
+  assert.equal(plan!.prompts, undefined)
+  assert.equal(plan!.manifest.author, adapted.author)
+  assert.equal(plan!.manifest.homepage, undefined)
+  const rights = plan!.manifest.community!
+  assert.deepEqual(rights.credits.slice(0, 2), community.credits)
+  assert.equal(rights.credits[2]?.source, 'https://example.org/pack')
+  assert.equal(rights.credits[2]?.author, manifest.author)
+  assert.deepEqual(rights.changes, [...community.changes, '小明 · 调整播放顺序'])
+  assert.equal(rights.notice, community.notice)
+  const copy = communityAttribution({ ...plan!.manifest, community: rights })
+  for (const item of [...rights.credits.map(c => c.source), rights.licenseUrl, ...rights.changes]) assert.ok(copy.includes(item))
+  assert.ok(!copy.includes('私人提示词') && !copy.includes('<img'))
+  const shared = e.designs.export({ ...opts, parts: new Set(['character', 'prompts']) })
+  const other = engine().designs.preview(shared.zip)
+  assert.equal(other.prompts, '## 发呆\n已编辑的私人提示词')
+  assert.deepEqual(other.manifest.community, rights)
+  e.designs.remove(record.key)
+  assert.equal(e.designs.list().installed.length, 0)
+  assert.throws(() => e.designs.export({ ...opts, license: 'MIT' }), /许可/)
+  assert.deepEqual(planDesign(readZip(e.designs.export(opts).zip)).plan!.manifest.community, rights)
+})
+
+test('an imported material keeps attribution through rename and removal of the card, without claiming a replacement file', () => {
+  const e = engine()
+  const { record } = e.designs.apply(e.designs.preview(communityZip({ character: undefined, skin: undefined, stage: undefined, intro: undefined })).token,
+    { ...allParts, character: false, skin: false, intro: false })
+  e.library.rename('avatar', '发呆', '喝茶')
+  e.designs.remove(record.key)
+  const store = new StageStore(join(e.charactersDir, 'sample'))
+  store.save({ ...stage, scenes: [{ id: 'base', name: '平时', cells: { avatar: { use: ['喝茶'] } } }] } as never)
+  const regular = e.designs.export({ ...adapted, license: 'MIT', parts: new Set(['character']) })
+  assert.equal(planDesign(readZip(regular.zip)).plan!.manifest.community, undefined)
+  const stageOnly = { ...adapted, license: 'MIT', parts: new Set(['stage'] as const) }
+  assert.throws(() => e.designs.export(stageOnly), /许可/)
+  assert.throws(() => e.designs.export({ ...stageOnly, parts: new Set(['sheet']) }), /许可/)
+  e.library.remove('avatar', '喝茶')
+  writeFileSync(join(e.home, 'library', 'avatar', '喝茶.png'), 'new')
+  assert.equal(planDesign(readZip(e.designs.export(stageOnly).zip)).plan!.manifest.community, undefined)
+})
+
+test('a standalone community skin cannot hide a character source or change its licence', () => {
+  const e = engine()
+  const first = e.designs.apply(e.designs.preview(communityZip()).token, allParts)
+  e.people.use(first.record.cid!)
+  const different = { ...community, licenseUrl: 'https://creativecommons.org/licenses/by/4.0/' }
+  const skin = e.designs.preview(communityZip({ name: '新皮肤', license: 'CC BY 4.0', community: different }))
+  const second = e.designs.apply(skin.token, { ...allParts, character: false, wearSkin: true, intro: false, materials: false })
+  e.designs.use(second.record.key)
+  assert.equal(e.designs.list().active, second.record.key)
+  assert.equal(e.designs.exportable().sources?.length, 2)
+  assert.throws(() => e.designs.export({ ...adapted, parts: new Set(['character', 'skin']) }), /分开导出/)
+  const own = e.designs.export({ ...adapted, parts: new Set(['character']) })
+  assert.equal(planDesign(readZip(own.zip)).plan!.manifest.community?.licenseUrl, community.licenseUrl)
+  const separate = e.designs.export({ ...adapted, license: 'CC BY 4.0', parts: new Set(['skin']) })
+  assert.equal(planDesign(readZip(separate.zip)).plan!.manifest.community?.licenseUrl, different.licenseUrl)
+})
+
+test('new community designs carry their sources and custom pixel backgrounds survive a second export', () => {
+  const e = engine()
+  const first = e.designs.export({ ...adapted, community, parts: new Set(['character']) })
+  assert.deepEqual(e.designs.preview(first.zip).manifest.community, community)
+  assert.throws(() => e.designs.export({ ...adapted, parts: new Set(['character']), community: { ...community, credits: [] } }), /署名/)
+  const pixels = makeZip([
+    { name: 'design.json', data: bytes(JSON.stringify({ ...adapted, format: manifest.format, community, background: { pixel: 'waves.js', style: 'dots', opacity: 0.14 } })) },
+    { name: 'pixels/waves.js', data: bytes(BUILTIN_PIXELS[0]!.code) },
+  ])
+  const { record } = e.designs.apply(e.designs.preview(pixels).token, { ...allParts, character: false, pixels: true, pixelBackground: true })
+  e.designs.remove(record.key)
+  assert.ok(e.designs.exportable().background)
+  assert.throws(() => e.designs.export({ ...adapted, license: 'MIT', parts: new Set(['background']) }), /许可/)
+  const result = e.designs.export({ ...adapted, parts: new Set(['background']) })
+  const { plan, problems } = planDesign(readZip(result.zip))
+  assert.deepEqual(problems, [])
+  assert.deepEqual(plan!.manifest.background, { pixel: 'waves.js', style: 'dots', opacity: 0.14 })
+  assert.deepEqual(plan!.manifest.community!.credits, community.credits)
+  assert.equal(plan!.pixelFiles[0]?.code, BUILTIN_PIXELS[0]!.code)
+})
+
+test('installing two long-named community pixel backgrounds leaves both selectable', () => {
+  const e = engine()
+  const file = '海'.repeat(40) + '.js'
+  const zip = makeZip([
+    { name: 'design.json', data: bytes(JSON.stringify({ ...adapted, format: manifest.format, community, background: { pixel: file } })) },
+    { name: 'pixels/' + file, data: bytes(BUILTIN_PIXELS[0]!.code) },
+  ])
+  const install = () => e.designs.apply(e.designs.preview(zip).token, { ...allParts, character: false, pixelBackground: true }).record.background!.id
+  const a = install(), b = install()
+  assert.notEqual(a, b)
+  assert.ok(e.pixels.get(a) && e.pixels.get(b))
+  assert.equal(e.pixels.worn()?.id, b)
+  assert.equal(e.designs.exportable().sources?.filter(s => s.parts.includes('background')).length, 1)
 })

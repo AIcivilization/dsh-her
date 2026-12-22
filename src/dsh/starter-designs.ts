@@ -1,6 +1,7 @@
-/** Fetch only the two known archives. An id from the page can never be a URL or a filesystem path. */
+/** Fetch only the listed archives. An id from the page can never be a URL or a filesystem path. */
 import { createHash } from 'node:crypto'
-import { STARTER_AUTHOR, STARTER_LICENSE, STARTER_RELEASE, STARTER_SITE, STARTERS, sameDesign, type Starter } from '../core/starter-designs.ts'
+import { readFile, stat } from 'node:fs/promises'
+import { STARTER_SITE, STARTERS, matchesStarter, type Starter } from '../core/starter-designs.ts'
 import { fetchChecked, httpFetch } from '../net.ts'
 import type { DesignPacks, InstalledDesign } from './design-packs.ts'
 
@@ -8,6 +9,30 @@ export interface StarterProgress {
   name: string
   done: number
   total: number
+}
+
+// An optional local staging directory lets a designer test a release before publishing.
+// Only pinned assets can be used. The npm package excludes this directory.
+async function stagedAsset(name: string, sha256: string, size?: number, signal?: AbortSignal) {
+  const url = new URL(`../../release/${name}`, import.meta.url)
+  try {
+    const file = await stat(url)
+    if (!file.isFile() || (size === undefined ? file.size > 2 * 1024 * 1024 : file.size !== size)) return
+    const data = await readFile(url, { signal })
+    if (createHash('sha256').update(data).digest('hex') === sha256) return data
+  } catch {
+    signal?.throwIfAborted()
+  }
+}
+
+/** The page requests only a catalog id, never a path. */
+export async function starterCover(id: string): Promise<Response> {
+  const item = STARTERS.find(s => s.id === id)
+  if (!item) return new Response('not found', { status: 404 })
+  const name = item.id + '.jpg'
+  const staged = await stagedAsset(name, item.coverSha256)
+  if (!staged) return Response.redirect(STARTER_SITE + 'designs/' + name)
+  return new Response(staged, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, no-cache' } })
 }
 
 async function download(item: Starter, signal: AbortSignal): Promise<Response> {
@@ -23,10 +48,16 @@ async function download(item: Starter, signal: AbortSignal): Promise<Response> {
   } finally {
     clearTimeout(timer)
   }
-  return fetchChecked(STARTER_RELEASE + item.file, { signal })
+  return fetchChecked(item.release + item.file, { signal })
 }
 
 async function loadArchive(item: Starter, signal: AbortSignal, progress: (n: number) => void): Promise<Uint8Array> {
+  const staged = await stagedAsset(item.file, item.sha256, item.size, signal)
+  signal.throwIfAborted()
+  if (staged) {
+    progress(staged.length)
+    return staged
+  }
   return checkedZip(await download(item, signal), item, progress)
 }
 
@@ -63,14 +94,14 @@ export class StarterDesigns {
 
   async install(ids: string[], designs: DesignPacks, hasPerson: (cid: string) => boolean, load = loadArchive): Promise<InstalledDesign> {
     if (this.controller) throw new Error('正在添加设计包，请稍候')
-    if (!ids.length || ids.length > STARTERS.length || new Set(ids).size !== ids.length) throw new Error('请选一个或两个不同的设计包')
+    if (!ids.length || ids.length > STARTERS.length || new Set(ids).size !== ids.length) throw new Error('请至少选择一个设计包，不能重复选择')
     const requested = ids.map(id => {
       const item = STARTERS.find(s => s.id === id)
       if (!item) throw new Error('没有这个默认设计包')
       return item
     })
     const existing = (item: Starter) => designs.installed().find(d => d.cid && hasPerson(d.cid) && d.skinId && d.materials > 0
-      && sameDesign(d, { ...item, author: STARTER_AUTHOR }))
+      && matchesStarter(item, d, true))
     const controller = this.controller = new AbortController()
     try {
       for (const item of requested) {
@@ -82,11 +113,11 @@ export class StarterDesigns {
         if (existing(item)) continue
         const preview = designs.preview(zip)
         const m = preview.manifest
-        if (m.id !== item.id || m.version !== item.version || m.author !== STARTER_AUTHOR || m.license !== STARTER_LICENSE
+        if (!matchesStarter(item, m) || (item.community && (!preview.background || !preview.intro || !preview.prompts))
           || preview.character?.name !== item.name || !preview.stage || !preview.skin || !preview.materials.pet) throw new Error('默认设计包内容与说明不符')
         designs.apply(preview.token, {
           character: true, switchTo: false, skin: true, wearSkin: false, intro: true, setIntro: true,
-          materials: true, pixels: true, pixelBackground: false,
+          materials: true, pixels: true, pixelBackground: preview.background !== undefined,
         })
       }
       const first = existing(requested[0]!)

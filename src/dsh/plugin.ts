@@ -66,7 +66,8 @@ import { checkMaterial, cleanSvg } from '../pack/material-check.ts'
 import { StageStore } from './stage-store.ts'
 import { Characters } from './characters.ts'
 import { DesignPacks } from './design-packs.ts'
-import { StarterDesigns } from './starter-designs.ts'
+import { EXPORT_PARTS } from '../core/design-credits.ts'
+import { StarterDesigns, starterCover } from './starter-designs.ts'
 import { BrainServer } from '../server/brain-server.ts'
 import { type AvatarView, API_BASE, apiHandlers, handle, type ApiRuntime } from './api.ts'
 import { bodyRunning, findDevBody, launchBody, type LaunchPlan } from './body-launcher.ts'
@@ -2432,6 +2433,7 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
       const path = new URL(request.url).searchParams.has('clip') ? avatar?.clip : avatar?.path
       return path === undefined ? new Response('not found', { status: 404 }) : fileResponse(path, request, true)
     })
+    get('starter-cover', request => starterCover(new URL(request.url).searchParams.get('id') ?? ''))
     get('preset-preview', request => {
       const path = previewPath(paths.root, new URL(request.url).searchParams.get('id') ?? '')
       return path === undefined ? new Response('not found', { status: 404 }) : new Response(readFileSync(path), { headers: { 'content-type': 'image/png', 'cache-control': 'private, no-cache' } })
@@ -2466,11 +2468,17 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
     // A 设计包 of the character of now (docs/设计包格式.md §7).
     get('design-export', request => {
       const q = new URL(request.url).searchParams
-      const parts = new Set((q.get('parts') ?? '').split(',').filter((p): p is 'character' | 'stage' | 'sheet' | 'skin' | 'intro' | 'prompts' => ['character', 'stage', 'sheet', 'skin', 'intro', 'prompts'].includes(p)))
+      const requested = (q.get('parts') ?? '').split(',')
+      const parts = new Set(EXPORT_PARTS.filter(p => requested.includes(p)))
       try {
+        const changes = q.get('changes')?.trim() ?? ''
         const { zip } = designs.export({
           parts, id: q.get('id') ?? '', name: q.get('name') ?? '', author: q.get('author') ?? '', version: q.get('version') ?? '1.0.0', license: q.get('license') ?? '',
-          description: q.get('description') ?? '', homepage: q.get('homepage') ?? '',
+          description: q.get('description') ?? '', homepage: q.get('homepage') ?? '', changes,
+          ...(q.get('community') === '1' ? { community: {
+            licenseUrl: q.get('licenseUrl') ?? '', changes: [changes],
+            credits: [{ author: q.get('sourceAuthor') ?? '', source: q.get('sourceUrl') ?? '', role: q.get('sourceRole') ?? '' }],
+          } } : {}),
         })
         log({ event: 'design-pack', action: 'export', parts: [...parts] })
         return download(zip, `${q.get('name') || character.name}.zip`)

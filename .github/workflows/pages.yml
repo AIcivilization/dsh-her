@@ -9,6 +9,7 @@ on:
     paths:
       - 'site/**'
       - 'src/core/pixel*.ts'
+      - 'src/core/starter-designs.ts'
       - 'src/client/pixel/paint.ts'
       - 'scripts/build-site.mjs'
       # 真人桌宠's version, for the download buttons.
