@@ -53,7 +53,9 @@
 
 在 dsh 的插件页搜 `dsh-her` 安装。首次启动会打开选择页，也可以点 dsh 左侧的「她」进入。看桌宠无需先配置模型，聊天功能需要可用的模型。
 
-当前支持 dsh 0.2.x 和 0.3.x（截至 [0.3.0-rc.1](https://github.com/DeepSeek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1)）。使用 dsh 命令行版时，0.2.3-alpha.2 及之后的版本需要 Node.js 24.22.3（24.x 系列）或 26.13.1 及以上；dsh 桌面版使用自带运行时。
+支持 dsh 0.2.x、0.3.x（从 0.3.0-rc.1 起）和 0.4.x。使用 [dsh 0.4.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.1) 或其他 0.4.x 版本时，请将 `dsh-her` 更新到 **0.11.3** 或更高版本，然后重启 dsh。
+
+dsh 桌面版自带运行时。使用命令行版时，dsh 0.2.3-alpha.2 起需要 Node.js 24.22.3（24.x 系列内可用更高版本）或 26.13.1 及以上。
 
 - **dsh 版**：她住在 dsh 网页里。
 - **dsh + 桌面版**（Mac、Windows 上默认）：再加一个桌面程序，她能浮在桌面上、住进壁纸里。dsh 启动后自己下载安装，Mac 约 150 MB，Windows 约 210 MB。只想要 dsh 版，在「她」页面点"只要 dsh 版"。

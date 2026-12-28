@@ -58,7 +58,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          # This job runs the DSH CLI, which requires ^24.22.3 or >=26.13.1.
+          node-version: 26
       - run: npm ci
       - run: npm run build
       # The ffmpeg the plugin itself downloads on a server without one (the ffmpeg-1 prerelease: BtbN's LGPL
