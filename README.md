@@ -30,9 +30,9 @@
 | --- | --- | --- |
 | 听澜 | 真人风格，临窗听海、月下船灯 | [ZIP · 37.2 MB](https://github.com/AIcivilization/dsh-her/releases/download/v0.11.0/tinglan-whale-1.0.1.zip) |
 | 汐音 | 二次元风格，灯塔听潮、晚霞纸船 | [ZIP · 23.3 MB](https://github.com/AIcivilization/dsh-her/releases/download/v0.11.0/xiyin-tide-1.0.0.zip) |
-| 小鲸 · **社区版** | 经典鲸鱼娘，海边值班、趁热开饭 | [ZIP · 11.5 MB](https://github.com/AIcivilization/dsh-her/releases/download/design-whale-maid-community-v1.0.0/whale-maid-community-1.0.0.zip) |
+| 小鲸 · **社区版** | 经典鲸鱼娘，海边值班、趁热开饭 | [ZIP · 17.2 MB](https://github.com/AIcivilization/dsh-her/releases/download/design-whale-maid-community-v1.0.1/whale-maid-community-1.0.1.zip) |
 
-三套都有透明桌宠、对话头像、三幅壁纸、开机动画、皮肤、三视图和人设。听澜与汐音使用动态壁纸，小鲸使用静态插画。首启只下载勾选的包，之后可在「她 → 设计包 → 默认设计包」补装。下载好的 ZIP 可以直接导入，无需解压。
+三套都有透明桌宠、对话头像、三幅壁纸、开机动画、皮肤、三视图和人设。三套都使用动态壁纸。首启只下载勾选的包，之后可在「她 → 设计包 → 默认设计包」补装。下载好的 ZIP 可以直接导入，无需解压。
 
 **小鲸 · 经典鲸鱼娘社区版** 是非官方同人作品。原型「溟月」由 [上善无形](https://www.bilibili.com/opus/1231977657712771073) 创作，女仆版由 [ZipZipPipe](https://space.bilibili.com/4168597) 设计。动画和动作提示词来自 PC2005-cloud 的 [https://github.com/PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)。[AIcivilization](https://github.com/AIcivilization/dsh-her) 适配了场景编排，保留 12 段原动画，新增 AI 辅助绘制的壁纸和三视图、皮肤及像素背景。按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans) 署名、非商业性使用、相同方式共享。公开分享时请保留原项目链接、署名和修改说明。[完整来源及许可正文](https://aicivilization.github.io/dsh-her/designs/whale-maid-community-credits.txt) 同时收录于 ZIP 的 `README.md`。
 

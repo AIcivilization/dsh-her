@@ -56,7 +56,7 @@ export function StarterPicker({ state, installed, locked, start, upload, skip }:
           {whale.community.credits.map(c => <span key={c.role}>{c.role} <a href={c.source} target="_blank" rel="noreferrer">{c.author} ↗</a></span>)}
         </div>
         <div>原作来源 <a href={whale.community.source} target="_blank" rel="noreferrer">{whale.community.source}</a></div>
-        <div>非官方同人作品。保留原动画，新增三幅静态壁纸、三视图、皮肤与像素背景。完整署名和改动见包内 README.md。</div>
+        <div>非官方同人作品。保留原动画，新增三幅动态壁纸、三视图、皮肤与像素背景。完整署名和改动见包内 README.md。</div>
       </div>
       <p className="her-faint"><b>听澜、汐音</b> · 作者 {STARTER_AUTHOR} · {STARTER_LICENSE}</p>
       {active && <div className="her-row" role="status">

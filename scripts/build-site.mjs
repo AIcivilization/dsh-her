@@ -61,7 +61,7 @@ const attribution = `<div class="design-community">
   <p><a href="${community.licenseUrl}">${license}</a> · ${community.terms}</p>
   <ul>${community.credits.map(c => `<li>${c.role} <a href="${c.source}">${c.author} ↗</a></li>`).join('')}</ul>
   <p>原作来源 <a href="${community.source}">${community.source}</a></p>
-  <p>非官方同人作品。保留 12 段原动画，新增三幅静态壁纸、三视图、皮肤和像素背景。<a href="designs/${id}-credits.txt">完整署名、修改记录与许可正文 ↗</a></p>
+  <p>非官方同人作品。保留 12 段原动画，新增三幅动态壁纸、三视图、皮肤和像素背景。<a href="designs/${id}-credits.txt">完整署名、修改记录与许可正文 ↗</a></p>
 </div>`
 const page = readFileSync(new URL('../site/index.html', import.meta.url), 'utf8')
   .replaceAll('{{PET_VERSION}}', petVersion)

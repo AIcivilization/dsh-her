@@ -12,10 +12,10 @@ const whaleSource = 'https://github.com/PC2005-cloud/dsh-pet'
 
 /** This public summary is shown before download. The archive carries the full notice and changes. */
 export const WHALE_STARTER = {
-  id: 'whale-maid-community', name: '小鲸', style: '经典鲸鱼娘', version: '1.0.0', previousAuthor: undefined,
-  file: 'whale-maid-community-1.0.0.zip', size: 12020019, sha256: '44477f95918e9f25e87d2cb138c163441ce18f4df4f77314357b88a19d286067',
+  id: 'whale-maid-community', name: '小鲸', style: '经典鲸鱼娘', version: '1.0.1', previousAuthor: undefined,
+  file: 'whale-maid-community-1.0.1.zip', size: 18065024, sha256: '143f0e16cd41fa9663553311ba7f20c9be6859063409be273b306c4548309361',
   coverSha256: 'cffb151770f0051f9b45332742193dd874a1e0776254eea3ae333511d3836b19',
-  release: 'https://github.com/AIcivilization/dsh-her/releases/download/design-whale-maid-community-v1.0.0/',
+  release: 'https://github.com/AIcivilization/dsh-her/releases/download/design-whale-maid-community-v1.0.1/',
   author: '上善无形 / ZipZipPipe / PC2005-cloud · AIcivilization 适配',
   license: 'CC BY-NC-SA 4.0',
   community: {
