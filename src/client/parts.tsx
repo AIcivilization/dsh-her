@@ -10,7 +10,8 @@ import { choiceClass, choiceNote, SERVICE_SHORT, voiceLabel } from './choice.tsx
 import { desktopHere, desktopOffered, herApi, modelCatalog, playAudio, remotePage, type ModelGroup, type Result, type StateView } from './api.ts'
 import { BodyManual } from './BodyManual.tsx'
 import { MingSection } from './MingVoice.tsx'
-import { VeilSliders } from './Places.tsx'
+import { DesktopNotice, VeilSliders } from './Places.tsx'
+import { desktopStatus } from './desktop-status.ts'
 import { DashscopeKey } from './VoiceServices.tsx'
 import type { VoicesView } from './api.ts'
 import { insideFolder, uploadFiles, worthSending, type UploadProgress } from './upload.ts'
@@ -29,15 +30,9 @@ export function Dot({ tone }: { tone: 'ok' | 'warn' | 'bad' | 'off' }) {
 }
 
 export function BodyStatus({ state, apply }: { state: StateView; apply: Apply }) {
-  const [message, setMessage] = useState<string>()
   const [manual, setManual] = useState(false)
   const body = state.body
   const install = body.install
-  const start = async () => {
-    const result = await herApi.startBody()
-    if (result.ok) setMessage(result.message)
-    await apply(Promise.resolve(result))
-  }
   const busy = install.state === 'checking' || install.state === 'downloading' || install.state === 'installing'
   const progress = busy && (
     <div>
@@ -85,26 +80,20 @@ export function BodyStatus({ state, apply }: { state: StateView; apply: Apply })
   }
   return (
     <div>
-      {body.web.connected
-        ? <p><Dot tone="ok" />她现在住在这个网页里（{webWhere(body.web)}）。也可以装桌面程序，让她住在桌面上：</p>
-        : <p><Dot tone={body.running ? 'warn' : 'bad'} />{body.running ? '身体在运行，正在连接…' : '身体还没运行'}</p>}
+      {body.web.connected && <p><Dot tone="ok" />她现在住在这个网页里（{webWhere(body.web)}）。</p>}
+      {(body.running || body.canStart || body.connectionIssue) && <DesktopNotice status={desktopStatus(body)} apply={apply} />}
       {!body.running && !body.canStart && <InstallWays state={state} />}
-      {!body.running && (
+      {!body.running && !body.canStart && !busy && (
         <div className="her-row">
-          {body.canStart
-            ? <button className="her-btn primary" onClick={() => void start()}>启动身体</button>
-            : !busy && <>
-                <button className="her-btn primary" onClick={() => { setManual(false); void apply(install.choice === 'dsh' ? herApi.bodyChoose('both') : herApi.installBody()) }}>{install.choice === 'dsh' ? '改成 dsh + 桌面版' : install.state === 'failed' ? '再下载一次' : '直接下载安装'}</button>
-                <button className={`her-btn ${manual ? 'primary' : ''}`} onClick={() => setManual(!manual)}>用下载软件下载</button>
-                {install.choice !== 'dsh' && <button className="her-btn" onClick={() => void apply(herApi.bodyChoose('dsh'))}>只要 dsh 版</button>}
-                <span className="her-muted">桌面程序是一个单独的小程序（Mac 约 150 MB，Windows 约 210 MB），装在 dsh-her 自己的文件夹里，装好就自动启动。直接下载慢的话，可以复制链接用下载软件下。</span>
-              </>}
+          <button className="her-btn primary" onClick={() => { setManual(false); void apply(install.choice === 'dsh' ? herApi.bodyChoose('both') : herApi.installBody()) }}>{install.choice === 'dsh' ? '改成 dsh + 桌面版' : install.state === 'failed' ? '再下载一次' : '直接下载安装'}</button>
+          <button className={`her-btn ${manual ? 'primary' : ''}`} onClick={() => setManual(!manual)}>用下载软件下载</button>
+          {install.choice !== 'dsh' && <button className="her-btn" onClick={() => void apply(herApi.bodyChoose('dsh'))}>只要 dsh 版</button>}
+          <span className="her-muted">桌面程序是一个单独的小程序（Mac 约 150 MB，Windows 约 210 MB），装在 dsh-her 自己的文件夹里，装好就自动启动。直接下载慢的话，可以复制链接用下载软件下。</span>
         </div>
       )}
       {progress}
       {failed}
       {manual && !body.canStart && <BodyManual apply={apply} onInstalled={() => setManual(false)} />}
-      {message !== undefined && <p className="her-muted">{message}</p>}
     </div>
   )
 }

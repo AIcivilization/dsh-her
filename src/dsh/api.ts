@@ -9,7 +9,7 @@
  */
 
 import type { Character } from '../core/index.ts'
-import type { BodyMessage, LookView, PackSummary, SettingsPage, TalkView, WindowMode } from '../protocol/index.ts'
+import type { BodyMessage, LookView, PackSummary, SettingsPage, TalkView, WallpaperState, WindowMode } from '../protocol/index.ts'
 import type { ClipUse, ClipsView } from '../pack/types.ts'
 import type { Stage } from '../pack/stage.ts'
 import type { Skin } from '../core/skin.ts'
@@ -92,6 +92,7 @@ import type { ReportLine } from './import-status.ts'
 import type { LookProject, WorkshopCard } from '../core/workshop.ts'
 import type { ProjectStatus } from './workshop.ts'
 import type { InstallState, ManualInstall } from './body-install.ts'
+import type { ConnectionIssue } from './body-launcher.ts'
 import type { MingStatus } from '../voice/ming.ts'
 import type { MingSettings, OwnVoice } from '../voice/ming-voices.ts'
 
@@ -125,6 +126,7 @@ export interface StateView {
     connected: boolean
     /** A body process is running (it may still be connecting). */
     running: boolean
+    connectionIssue?: ConnectionIssue
     /** There is a body to start (the development one, or the installed app). */
     canStart: boolean
     /** This computer can have the desktop body; else she only lives in the web page (a VPS, Linux). */
@@ -138,6 +140,7 @@ export interface StateView {
     mode?: WindowMode
     /** The desktop could not put the scene behind the icons. The switch stays on for retry. */
     wallpaperFailed?: boolean
+    wallpaperState?: WallpaperState | 'timeout'
     /** The look on screen, with its scenes (when a look rather than a single pack is chosen). */
     look?: LookView
     /** The web body: she in DSH's own page (no desktop needed). */

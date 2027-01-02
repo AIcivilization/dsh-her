@@ -12,8 +12,9 @@ import { StackedView } from '../../body/renderer/stacked.ts'
 import type { ShowMedia } from '../dsh/web-body.ts'
 import { desktopOffered, type StateView } from './api.ts'
 import { chatBackgroundOn } from './Places.tsx'
+import { desktopStatus, wallpaperStatus } from './desktop-status.ts'
 
-type Tone = 'ok' | 'warn' | 'off'
+type Tone = 'ok' | 'warn' | 'bad' | 'off'
 export type ShowTarget = 'places' | 'stage' | 'look' | 'library' | 'skin' | 'voice' | 'speak' | 'guide'
 
 /** A clip whose transparency is a mask below the colour: drawn through a canvas. */
@@ -90,13 +91,13 @@ export function Showcase({ state, onGo }: { state: StateView; onGo: (target: Sho
   const said = lastLine === undefined ? '你回来啦～今天过得怎么样？' : [...lastLine].length > 30 ? `${[...lastLine].slice(0, 30).join('')}…` : lastLine
   const mac = state.platform === 'darwin'
 
-  // Each place is in the picture exactly when it is switched on (and she is on).
-  const wallpaperFailed = !off && offered && places.wallpaper && body.wallpaperFailed
-  const wallpaperOn = !off && offered && places.wallpaper && !wallpaperFailed
-  const overlayOn = !off && offered && places.overlay
+  const wallpaper = !off && offered && places.wallpaper ? wallpaperStatus(body) : undefined
+  const waiting = offered && !body.connected ? desktopStatus(body) : undefined
+  const wallpaperOn = wallpaper?.tone === 'ok'
+  const overlayOn = !off && offered && places.overlay && body.connected
   const webOn = !off && chatBackgroundOn(state)
   const avatarOn = !off && places.avatar
-  const trayOn = offered && places.tray
+  const trayOn = offered && places.tray && body.connected
 
   /** Where her answer shows: over her head where she is seen (floating, else the wallpaper, else the page), or in the talk bar. */
   const bubbleAt = overlayOn ? { right: 4, bottom: 62, at: { x: 88, y: 30 } }
@@ -121,7 +122,7 @@ export function Showcase({ state, onGo }: { state: StateView; onGo: (target: Sho
     { key: 'web', n: 1, title: 'dsh 对话背景', side: 'top', pos: px(54), at: { x: 38, y: 40 }, to: desktop === undefined ? 'library' : 'places', shown: webOn,
       ...status(webOn, desktop !== undefined, desktop?.name, '还没有壁纸场景') },
     { key: 'tray', n: 2, title: mac ? '菜单栏图标' : '托盘图标', side: 'top', pos: px(90), at: { x: 90, y: 2.4 }, to: 'places', shown: trayOn,
-      ...(offered ? { tone: trayOn ? 'ok' as const : 'off' as const, text: trayOn ? '点它出菜单' : '关着，在下面打开' } : noDesk) },
+      ...(waiting && places.tray ? { tone: waiting.tone, text: waiting.label } : offered ? { tone: trayOn ? 'ok' as const : 'off' as const, text: trayOn ? '点它出菜单' : '关着，在下面打开' } : noDesk) },
     { key: 'dsh', n: 3, title: 'dsh 的皮肤', side: 'left', pos: 20, at: { x: 5, y: 15 }, to: 'skin', shown: true,
       tone: state.skin === null ? 'off' : 'ok', text: state.skin ?? 'dsh 原样，可以换' },
     { key: 'avatar', n: 4, title: 'dsh 对话框上', side: 'left', pos: 55, at: { x: 44.5, y: 61 }, to: avatar === undefined ? 'library' : 'stage', shown: avatarOn,
@@ -130,10 +131,10 @@ export function Showcase({ state, onGo }: { state: StateView; onGo: (target: Sho
       ? { key: 'reply', n: 5, title: '她的回答', side: 'bottom', pos: px(barAt.at.x), at: barAt.at, to: 'speak', shown: true, ...reply }
       : { key: 'reply', n: 5, title: '她的回答', side: 'right', pos: 36, at: bubbleAt?.at ?? { x: 88, y: 30 }, to: 'speak', shown: bubbleAt !== undefined && !off, ...reply },
     { key: 'desktop', n: 6, title: '壁纸里', side: 'right', pos: 16, at: { x: 84, y: 11 }, to: wallpaperOn && desktop === undefined ? 'library' : state.stagePlaying ? 'stage' : 'look', shown: wallpaperOn,
-      ...(wallpaperFailed ? { tone: 'warn' as const, text: '壁纸未显示，请在下方重试' }
+      ...(wallpaper && !wallpaperOn ? { tone: wallpaper.tone, text: wallpaper.label }
         : offered ? status(wallpaperOn, desktop !== undefined, desktop?.name, '还没有桌面的图或视频') : noDesk) },
     { key: 'pet', n: 7, title: '桌面上的她', side: 'right', pos: 63, at: { x: 91.5, y: 68 }, to: overlayOn && pet === undefined ? 'library' : state.stagePlaying ? 'stage' : 'look', shown: overlayOn,
-      ...(offered ? status(overlayOn, pet !== undefined, pet?.name, '还没有宠物的图或视频') : noDesk) },
+      ...(!off && waiting && places.overlay ? { tone: waiting.tone, text: waiting.label } : offered ? status(overlayOn, pet !== undefined, pet?.name, '还没有宠物的图或视频') : noDesk) },
   ]
   // Something switched off: its label leads to the switches under the picture.
   const callouts = all.map(c => (c.shown || c.key === 'dsh' || c.key === 'reply' ? c : { ...c, to: 'places' as const }))

@@ -154,12 +154,14 @@ export class BrainServer {
   async stop(): Promise<void> {
     clearInterval(this.reaper)
     const server = this.server
+    const url = this.url
     this.server = undefined
     for (const socket of this.clients.keys()) socket.close(1001, 'brain stopping')
     this.clients.clear()
     try {
       const current = JSON.parse(readFileSync(this.options.discoveryFile, 'utf8')) as Partial<Discovery>
-      if (current.pid === process.pid) rmSync(this.options.discoveryFile, { force: true })
+      // A replacement plugin instance may already own discovery in the same DSH process.
+      if (url && current.pid === process.pid && current.url === url) rmSync(this.options.discoveryFile, { force: true })
     } catch {
       // already gone
     }

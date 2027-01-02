@@ -125,6 +125,7 @@ let lastTalkAt = 0
 let win: BrowserWindow | undefined
 /** A failed desktop attachment leaves the voice renderer running out of sight. */
 let wallpaperFailed = false
+let wallpaperPlaying = false
 let tray: Tray | undefined
 /**
  * Where she shows on the desktop (docs/设置页与编排设计.md §13): in the
@@ -138,8 +139,8 @@ let places: DeskPlaces | undefined = settings.places
   ?? (settings.mode === undefined && settings.pack === undefined && settings.look === undefined && arg('mode') === undefined ? { wallpaper: true, overlay: true } : undefined)
 const shownPlaces = (): DeskPlaces => places ?? { wallpaper: mode === 'wallpaper', overlay: mode !== 'wallpaper' }
 const unseen = () => places !== undefined && !places.wallpaper && !places.overlay
-/** A pet-only look can use its pet as a placeholder scene. Don't cover Windows with a black backdrop. */
-const missingWallpaper = () => process.platform === 'win32' && mode === 'wallpaper' && pack.layer !== 'scene'
+/** An empty pack can never report playback. On Windows a pet-only pack would also cover the desktop in black. */
+const missingWallpaper = () => mode === 'wallpaper' && (pack.clips.length === 0 || (process.platform === 'win32' && pack.layer !== 'scene'))
 /** The floating window beside the wallpaper one, and what it shows. */
 let petWin: BrowserWindow | undefined
 let petPack: PackInfo | undefined
@@ -219,6 +220,7 @@ function syncPet(): void {
 
 function createWindow(): BrowserWindow {
   wallpaperFailed = false
+  wallpaperPlaying = false
   const display = screen.getPrimaryDisplay()
   const her = herSize()
   const webPreferences = { preload: join(__dirname, 'preload.cjs'), backgroundThrottling: true }
@@ -248,6 +250,15 @@ function createWindow(): BrowserWindow {
     if (mode === 'wallpaper') mode = 'overlay' // development on other platforms
     created = floatingWindow(her, petPlace(), !unseen())
   }
+  // Welcome can replace the first window before it finishes loading.
+  if (SMOKE) created.webContents.once('did-finish-load', () => {
+    setTimeout(() => {
+      if (win !== created || created.isDestroyed()) return
+      console.log(`dsh-her smoke ok (${process.platform}-${process.arch}, electron ${process.versions.electron})`)
+      link?.stop()
+      app.exit(0)
+    }, 1500)
+  })
   void created.loadFile(join(__dirname, 'index.html'))
   return created
 }
@@ -334,13 +345,13 @@ const modeFor = (next: DeskPlaces): Mode => (next.wallpaper && next.overlay
   : next.wallpaper ? 'wallpaper' : mode === 'window' ? 'window' : 'overlay')
 
 /** Choose where she shows on the desktop. `tell`: chosen here, so the brain hears of it. */
-function setPlaces(next: DeskPlaces, tell: boolean): void {
+function setPlaces(next: DeskPlaces, tell: boolean, retry = false): void {
   const same = places !== undefined && places.wallpaper === next.wallpaper && places.overlay === next.overlay
   places = { wallpaper: next.wallpaper, overlay: next.overlay }
   const nextMode = unseen() ? 'overlay' : modeFor(places)
   settings = { ...settings, places, mode: nextMode }
   saveSettings(expand(home), settings)
-  if (!same || nextMode !== mode || wallpaperFailed) {
+  if (!same || nextMode !== mode || wallpaperFailed || (retry && mode === 'wallpaper' && !wallpaperPlaying && !missingWallpaper())) {
     mode = nextMode
     if (look !== undefined) showLookPack()
     replaceWindow()
@@ -349,7 +360,7 @@ function setPlaces(next: DeskPlaces, tell: boolean): void {
       reportPacks()
       reportLook()
     }
-  }
+  } else reportMode()
   if (tell) reportPrefs()
 }
 
@@ -476,6 +487,8 @@ function switchScene(sceneId: string): boolean {
     const wasMissing = missingWallpaper()
     showLookPack()
     if (mode === 'wallpaper' && win !== undefined && !wallpaperFailed && !wasMissing && !missingWallpaper()) {
+      wallpaperPlaying = false
+      reportMode()
       win.webContents.reload()
       // The scene's own desk pet floats over it.
       if (petPackId() !== petPack?.id) syncPet()
@@ -531,7 +544,12 @@ function sceneAct(action: string): boolean {
 }
 
 function reportMode(): void {
-  link?.send({ t: 'mode.changed', cid: cid ?? '', mode, ...(!off && wallpaperFailed ? { wallpaperFailed: true } : {}) })
+  link?.send({
+    t: 'mode.changed', cid: cid ?? '', mode,
+    ...(!off && wallpaperFailed ? { wallpaperFailed: true } : {}),
+    ...(!off && mode === 'wallpaper' && !wallpaperFailed
+      ? { wallpaperState: missingWallpaper() ? 'missing' : wallpaperPlaying ? 'playing' : 'loading' } : {}),
+  })
 }
 
 /** Tell the brain which packs (and looks) there are and which one is on screen. */
@@ -867,6 +885,11 @@ const PET_SENDS = new Set(['touch', 'interrupt'])
 ipcMain.handle('say', (_event, text: string) => (lastTalkAt = Date.now(), link?.send({ t: 'user.text', ...(cid === undefined ? {} : { cid }), text }) ?? false))
 ipcMain.handle('send', (event, message: BodyMessage) => {
   if (fromPet(event.sender) && !PET_SENDS.has(message.t)) return false
+  // The first posture comes from clipStarted, after video.play() succeeds.
+  if (message.t === 'posture' && mode === 'wallpaper' && !wallpaperPlaying && win && !win.isDestroyed() && event.sender === win.webContents) {
+    wallpaperPlaying = true
+    reportMode()
+  }
   const withCid = 'cid' in message && typeof message.cid === 'string' && message.cid !== '' ? message : { ...message, cid: cid ?? '' }
   return link?.send(withCid as BodyMessage) ?? false
 })
@@ -914,10 +937,13 @@ function trayIcon(): Electron.NativeImage {
  */
 const SMOKE = process.argv.includes('--smoke')
 
-if (!app.requestSingleInstanceLock()) {
+if (!app.requestSingleInstanceLock({ fromDsh: !!process.env.DSH_HER_URL })) {
   app.quit()
 } else {
-  app.on('second-instance', () => showInput())
+  app.on('second-instance', (_event, _argv, _cwd, data) => {
+    if ((data as { fromDsh?: boolean } | undefined)?.fromDsh) link?.reconnect()
+    else showInput()
+  })
   app.whenReady().then(async () => {
     if (process.platform === 'darwin') app.dock?.hide()
     session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === 'media'))
@@ -939,14 +965,7 @@ if (!app.requestSingleInstanceLock()) {
     }
     win = off && !SMOKE ? undefined : createWindow()
     if (!SMOKE) syncPet()
-    if (SMOKE && win !== undefined) {
-      const timer = setTimeout(() => app.exit(1), 60_000)
-      win.webContents.once('did-finish-load', () => {
-        clearTimeout(timer)
-        console.log(`dsh-her smoke ok (${process.platform}-${process.arch}, electron ${process.versions.electron})`)
-        setTimeout(() => app.exit(0), 1500)
-      })
-    }
+    if (SMOKE) setTimeout(() => app.exit(1), 60_000)
     globalShortcut.register(TALK_SHORTCUT, talk)
     globalShortcut.register(BAR_SHORTCUT, openBar)
     if (settings.holdKey === true) startHoldHook()
@@ -994,7 +1013,7 @@ if (!app.requestSingleInstanceLock()) {
             refreshTray()
           }
           if (message.off !== undefined) setOff(message.off, false)
-          if (message.places !== undefined) setPlaces(message.places, false)
+          if (message.places !== undefined) setPlaces(message.places, false, true)
           if (message.tray !== undefined) setTray(message.tray)
           if (message.holdKey !== undefined) setHoldKey(message.holdKey, false)
           if (message.petScale !== undefined) setPetScale(message.petScale, false)

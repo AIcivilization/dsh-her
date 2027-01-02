@@ -45,16 +45,18 @@ jobs:
       - name: package
         shell: bash
         run: node scripts/package.mjs --ffmpeg "$(cygpath -w "$PWD/ffmpeg/ffmpeg.exe")" --out ../release
-      - name: start the packaged body once
+      - name: install the plugin dependencies for the connection test
+        working-directory: .
+        run: npm ci --omit=dev --ignore-scripts
+      - name: connect the packaged body and verify its mode
         shell: pwsh
         run: |
           $dir = Join-Path $env:RUNNER_TEMP 'body'
           New-Item -ItemType Directory -Force $dir | Out-Null
           $zip = Get-ChildItem ../release/*.zip | Select-Object -First 1
           & "$env:SystemRoot\System32\tar.exe" -xf $zip.FullName -C $dir
-          $env:DSH_HER_HOME = Join-Path $env:RUNNER_TEMP 'home'
-          $p = Start-Process -FilePath (Join-Path $dir 'dsh-her\dsh-her.exe') -ArgumentList '--smoke' -Wait -PassThru
-          exit $p.ExitCode
+          node ../scripts/smoke-body.ts (Join-Path $dir 'dsh-her\dsh-her.exe')
+          exit $LASTEXITCODE
       - name: upload to the release
         shell: bash
         working-directory: .

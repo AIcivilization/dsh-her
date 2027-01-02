@@ -40,7 +40,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { buildSystemPrompt, cardText, DEFAULT_VOICE, extractCues, extractSounds, FALLBACK_LINES, herPaths, initiativePrompt, invalidCharacter, judgeBargeIn, loadCharacter, memoryContext, OWN_PREFIX, parseOpening, parsePersonaCard, parseTouchLines, performanceSection, personaCardPrompt, readingMs, saveCharacter, SentenceSplitter, serviceOf, SOUND_SECTION, speakable, touchClip, touchLinesPrompt, TouchTracker, withSounds, cleanSplit, lastLines, sizeText, splitReason, type Character, type Moment, type SplitSettings, type TalkLine, type TouchLines } from '../core/index.ts'
 import { digestPrompt, notePrompt, parseDigest, transcriptOf } from '../memory/digest.ts'
 import { dayOf, FileMemory } from '../memory/store.ts'
-import { PROTOCOL_VERSION, SETTINGS_PAGES, type BodyMessage, type BrainMessage, type DeskPlaces, type LookView, type PackSummary, type SettingsPage, type TalkView, type WindowMode } from '../protocol/index.ts'
+import { PROTOCOL_VERSION, SETTINGS_PAGES, type BodyMessage, type BrainMessage, type DeskPlaces, type LookView, type PackSummary, type SettingsPage, type TalkView, type WallpaperState, type WindowMode } from '../protocol/index.ts'
 import { saveClipUses } from '../pack/load.ts'
 import { listPacks, loadSettings } from '../pack/settings.ts'
 import { listLooks } from '../pack/looks.ts'
@@ -70,7 +70,7 @@ import { EXPORT_PARTS } from '../core/design-credits.ts'
 import { StarterDesigns, starterCover } from './starter-designs.ts'
 import { BrainServer } from '../server/brain-server.ts'
 import { type AvatarView, API_BASE, apiHandlers, handle, type ApiRuntime } from './api.ts'
-import { bodyRunning, findDevBody, launchBody, type LaunchPlan } from './body-launcher.ts'
+import { connectionState, findDevBody, launchBody, matchesBody, runningBody, stopBody, type LaunchPlan } from './body-launcher.ts'
 import { compareVersions, desktopBodyExists, downloadFolder, install, installChoice, installDownloaded, installedBody, installedPlan, latestRelease, manualInstall, setInstallChoice, shouldAutoInstall, type InstallState, type ManualInstall } from './body-install.ts'
 import { IDLE_IMPORT, type ImportStatus, type ReportLine } from './import-status.ts'
 import { DESK_DIR, newProject, sceneDir } from '../core/workshop.ts'
@@ -675,9 +675,36 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
   let bodyLook: LookView | undefined
   let bodyMode: WindowMode | undefined
   let wallpaperFailed = false
+  let wallpaperState: WallpaperState | undefined
+  let wallpaperSince = 0
+  const expectWallpaper = (on: boolean) => {
+    wallpaperSince = Date.now()
+    wallpaperState = on ? 'loading' : undefined
+    wallpaperFailed = false
+  }
   let importStatus: ImportStatus = IDLE_IMPORT
   let lastHeard: { text: string; at: number } | undefined
   let discovery: { url: string; token: string } | undefined
+  let connectingSince = Date.now()
+  let launched = false
+  let connectionFailure: 'server' | 'launch' | undefined
+  const connection = () => desktopConnected() ? { running: true } : connectionState(runningBody(paths.root), Date.now() - connectingSince, launched, connectionFailure)
+  const startDesktop = (plan: LaunchPlan) => {
+    if (!discovery) throw new Error('桌面连接服务还没准备好，请稍后重试')
+    connectingSince = Date.now()
+    launched = true
+    connectionFailure = undefined
+    const failed = (error: Error) => {
+      connectionFailure = 'launch'
+      ctx.logger.warn(`dsh-her: body launch failed (${error.message})`)
+    }
+    try {
+      const pid = launchBody(plan, { ...discovery, home: paths.root, pack: config.body.pack }, failed)
+      if (pid !== undefined) ctx.logger.info(`dsh-her: started the body (pid ${pid})`)
+    } catch (error) {
+      failed(error as Error)
+    }
+  }
   /** Actions sent to a body, waiting for its `act.done`. */
   /** The installed body: download, check, install, update (body-install.ts). */
   /** A server: nowhere to show a window, whatever is in the repository. */
@@ -726,33 +753,17 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
   }
   /** A body was installed: an update waits for "重启身体", a first install starts at once. */
   const afterInstall = (version: string, updated: boolean) => {
-    installState = { ...installState, state: 'idle', installed: version, restart: updated && (server?.bodies.length ?? 0) > 0 }
+    installState = { ...installState, state: 'idle', installed: version }
     log({ event: 'body-installed', version })
-    if (!updated && discovery !== undefined && (server?.bodies.length ?? 0) === 0 && !bodyRunning(paths.root)) {
+    if (!updated && discovery !== undefined && !connection().running) {
       const plan = bodyPlan()
-      if (!('missing' in plan)) launchBody(plan, { url: discovery.url, token: discovery.token, home: paths.root, pack: config.body.pack })
+      if (!('missing' in plan)) startDesktop(plan)
     }
   }
   /** The release the manual download page is about, so a file is checked against what its links said. */
   let manualRelease: Awaited<ReturnType<typeof latestRelease>> | undefined
   /** Cancels a running download. */
   let downloading: AbortController | undefined
-  /** Stop the running body (it writes its pid to body.json) and wait for it to go. */
-  const stopBody = async (): Promise<void> => {
-    let pid: number | undefined
-    try {
-      pid = (JSON.parse(readFileSync(join(paths.root, 'body.json'), 'utf8')) as { pid?: number }).pid
-    } catch {
-      return
-    }
-    if (typeof pid !== 'number') return
-    try {
-      process.kill(pid)
-    } catch {
-      return
-    }
-    for (let i = 0; i < 50 && bodyRunning(paths.root); i++) await new Promise(r => setTimeout(r, 100))
-  }
   /** Folder dialogs open on the body, waiting for the user's choice. */
   const folderPicks = new Map<string, (path: string | undefined) => void>()
   /** Ask the body to show a folder dialog; undefined when cancelled. */
@@ -1039,8 +1050,11 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
         bodyPack = message.packs.find(p => p.packId === message.active) ?? bodyPack
         break
       case 'mode.changed':
+        if (source !== 'desktop') break
         bodyMode = message.mode
         wallpaperFailed = message.wallpaperFailed === true
+        if (message.wallpaperState === 'loading' && wallpaperState !== 'loading') wallpaperSince = Date.now()
+        wallpaperState = message.wallpaperState
         break
       case 'body.prefs':
         savePlaces({ wallpaper: message.places.wallpaper, overlay: message.places.overlay, tray: message.tray, holdKey: message.holdKey, ...(message.petScale === undefined ? {} : { petScale: cleanScale(message.petScale) }) })
@@ -1377,7 +1391,10 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
   const browserScreen = () => (webScreen === undefined ? {} : { screen: { width: webScreen.w, height: webScreen.h, scale: webScreen.scale } })
 
   /** Whether the page should show her: asked for, or (the default) while no desktop body is here. */
-  const webShown = (remote = false): boolean => !herOff && webShows(webBody.mode, desktopConnected() || bodyRunning(paths.root), remote)
+  const webShown = (remote = false): boolean => {
+    const desktop = connection()
+    return !herOff && webShows(webBody.mode, desktop.running && !desktop.connectionIssue, remote)
+  }
   /** A message from the page, as main fills in the character id for the desktop page. */
   const withCid = (message: BodyMessage): BodyMessage => ('cid' in message && typeof message.cid === 'string' && message.cid !== '' ? message : { ...message, cid } as BodyMessage)
 
@@ -1405,6 +1422,8 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
   const api: ApiRuntime = {
     state: () => {
       const body = server?.bodies.at(-1)
+      const installed = installedBody(paths.root)?.version
+      const needsRestart = body !== undefined && installed !== undefined && !installState.dev && compareVersions(installed, body.hello.body.version) > 0
       const target = route()
       const { facts, episodes, diary } = memory.list()
       return {
@@ -1418,10 +1437,10 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
         },
         body: {
           connected: body !== undefined,
-          running: body !== undefined || bodyRunning(paths.root),
+          ...connection(),
           canStart: !('missing' in bodyPlan()),
           desktopExists: desktopBodyExists() || installState.dev,
-          install: { ...installState, choice: installChoice(paths.root), ...(installedBody(paths.root) === undefined ? {} : { installed: installedBody(paths.root)!.version }) },
+          install: { ...installState, choice: installChoice(paths.root), restart: needsRestart, ...(installed === undefined ? {} : { installed }) },
           ...(body === undefined ? {} : { info: { kind: body.hello.body.kind, version: body.hello.body.version, os: body.hello.body.os } }),
           ...(bodyPack === undefined ? {} : { pack: bodyPack }),
           // With no desktop body the brain itself knows her packs (docs/网页身体设计.md).
@@ -1430,6 +1449,7 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
           web: { mode: webBody.mode, connected: webBody.connected, show: webShown(), ...webBody.place(), veil: webBody.veil(), ...(webAvatar() === undefined ? {} : { avatar: webAvatar()! }) },
           ...(bodyMode === undefined ? {} : { mode: bodyMode }),
           ...(body !== undefined && wallpaperFailed ? { wallpaperFailed: true } : {}),
+          ...(body === undefined || wallpaperState === undefined ? {} : { wallpaperState: wallpaperState === 'loading' && Date.now() - wallpaperSince >= 15_000 ? 'timeout' : wallpaperState }),
           ...(bodyLook === undefined ? {} : { look: bodyLook }),
           ...(body === undefined ? {} : { screens: body.hello.caps.screens.map(({ w, h, scale }) => ({ w, h, scale })) }),
         },
@@ -1803,12 +1823,12 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
     },
     startBody: () => {
       if (server?.bodies.length) return '身体已经连上了'
-      if (bodyRunning(paths.root)) return '身体已经在运行，正在连接'
+      if (connection().running) return '桌面程序正在运行'
       const plan = bodyPlan()
       if ('missing' in plan) return `找不到身体程序：${plan.missing}`
       if (discovery === undefined) return '大脑还没准备好'
-      launchBody(plan, { url: discovery.url, token: discovery.token, home: paths.root, pack: config.body.pack })
-      return '已经启动，几秒钟后会连上'
+      startDesktop(plan)
+      return '已请求启动桌面程序'
     },
     installBody: () => {
       if (installState.state === 'downloading' || installState.state === 'installing' || installState.state === 'checking') return
@@ -1822,11 +1842,10 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
     },
     restartBody: async () => {
       if (discovery === undefined) throw new Error('大脑还没准备好')
-      await stopBody()
       const plan = bodyPlan()
       if ('missing' in plan) throw new Error(`找不到身体程序：${plan.missing}`)
-      launchBody(plan, { url: discovery.url, token: discovery.token, home: paths.root, pack: config.body.pack })
-      installState = { ...installState, restart: false }
+      await stopBody(paths.root, plan)
+      startDesktop(plan)
     },
     setMode: mode => broadcast({ t: 'mode', cid, mode }),
     pickPack: () => {
@@ -1973,7 +1992,10 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
         // Both are sent: the one not named stays as the body shows it now.
         const now = deskPlaces() ?? { wallpaper: bodyMode === undefined || bodyMode === 'wallpaper', overlay: bodyMode === undefined || bodyMode !== 'wallpaper' }
         savePlaces({ ...now, ...desk })
+        expectWallpaper(placePrefs.wallpaper === true)
         server?.broadcast({ t: 'config', places: deskPlaces()! })
+        // Keep the choice for welcome, and start a stopped desktop on demand.
+        if ((desk.wallpaper || desk.overlay) && !herOff && discovery && config.body.launch === 'auto' && !connection().running) api.startBody()
       }
       if (change.tray !== undefined) {
         savePlaces({ tray: change.tray })
@@ -2288,6 +2310,10 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
       preferredPort: config.port,
       logger: ctx.logger,
       welcome: client => {
+        launched = false
+        connectionFailure = undefined
+        bodyMode = undefined
+        expectWallpaper(placePrefs.wallpaper === true)
         bodyPack = client.hello.packs[0] ?? bodyPack
         // She comes out: her opening clip, when there is one (a body that shows her, not a text client).
         if (client.hello.packs.length > 0) setTimeout(() => playIntro(message => client.send(message), false, client.hello.body.version), 1500)
@@ -2310,6 +2336,11 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
       },
       message: (_client, message, audio) => onBodyMessage(message, audio),
       closed: client => {
+        if (!desktopConnected()) {
+          connectingSince = Date.now()
+          bodyMode = undefined
+          expectWallpaper(false)
+        }
         refreshBodyPack()
         // Only what that body was doing is lost; another body (or a text-only client) leaving changes nothing.
         for (const [id, pending] of pendingActs) {
@@ -2323,10 +2354,18 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
     brain.start().then(started => {
       server = brain
       discovery = started
+      connectingSince = Date.now()
       if (config.body.launch !== 'auto') return
-      launchTimer = setTimeout(() => {
-        if (brain.bodies.length > 0 || bodyRunning(paths.root)) return
+      launchTimer = setTimeout(async () => {
+        if (desktopConnected() || launched) return
         const plan = bodyPlan()
+        const record = runningBody(paths.root)
+        if (record) {
+          if ('missing' in plan) return
+          // A recycled pid in body.json must not prevent automatic startup.
+          if (await matchesBody(paths.root, plan, record).catch(() => true)) return
+          if (server !== brain || desktopConnected() || launched) return
+        }
         if ('missing' in plan) {
           // 两种装法: "dsh + 桌面版" is the default, so the desktop program is fetched now, once, unless "dsh 版" was chosen.
           const busy = installState.state === 'checking' || installState.state === 'downloading' || installState.state === 'installing'
@@ -2338,11 +2377,13 @@ function run(ctx: Context, config: HerConfig, people: Characters, switchTo: (cid
           ctx.logger.info(desktopBodyExists() ? `dsh-her: no body to start yet (${plan.missing}); the "她" page offers to install it` : 'dsh-her: no desktop body on this computer; she lives in the web page')
           return
         }
-        const pid = launchBody(plan, { url: started.url, token: started.token, home: paths.root, pack: config.body.pack })
-        ctx.logger.info(`dsh-her: started the body (pid ${pid})`)
+        startDesktop(plan)
       }, LAUNCH_AFTER_MS)
       launchTimer.unref()
-    }, (error: Error) => ctx.logger.warn(`dsh-her: body server failed to start (${error.message})`))
+    }, (error: Error) => {
+      connectionFailure = 'server'
+      ctx.logger.warn(`dsh-her: body server failed to start (${error.message})`)
+    })
 
     // The installed body keeps itself up to date: a check soon after start, then every few hours.
     const updateFirst = setTimeout(() => void installLatest(false), UPDATE_FIRST_MS)

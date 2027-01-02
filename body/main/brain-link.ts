@@ -15,12 +15,13 @@
  * link pairs them and hands the message over with its audio.
  */
 
-import { mkdirSync, readFileSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { decodeAudioFrame, encodeAudioFrame, parseMessage, PROTOCOL_VERSION, type BodyMessage, type BrainMessage, type Hello } from '../../src/protocol/index.ts'
 
 export type LinkStatus = 'connecting' | 'connected' | 'waiting' | 'rejected'
+type LinkIssue = 'discovery' | 'unreachable' | 'timeout' | 'token' | 'version' | 'disconnected'
 
 export interface LinkOptions {
   home: string
@@ -38,11 +39,17 @@ const expand = (p: string) => p.replace(/^~(?=$|[\\/])/, homedir())
 
 export class BrainLink {
   private socket: WebSocket | undefined
+  private endpoint: Endpoint | undefined
+  private readonly startedAt = new Date().toISOString()
+  private issue: LinkIssue | undefined
   private attempt = 0
   private retry: NodeJS.Timeout | undefined
+  private handshake: NodeJS.Timeout | undefined
+  private changed: NodeJS.Timeout | undefined
   private heartbeat: NodeJS.Timeout | undefined
   private lastHeard = 0
   private fromEnv: Endpoint | undefined
+  private first = true
   private stopped = false
   private watcher: FSWatcher | undefined
   private readonly pendingAudio = new Map<number, Uint8Array>()
@@ -61,31 +68,68 @@ export class BrainLink {
     const dir = expand(this.options.home)
     try {
       mkdirSync(dir, { recursive: true })
-      writeFileSync(join(dir, 'body.json'), `${JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() })}\n`, { mode: 0o600 })
       this.watcher = watch(dir, (_event, name) => {
-        if (name === 'brain.json' && this.socket === undefined && !this.stopped) {
-          clearTimeout(this.retry)
-          this.retry = setTimeout(() => this.connect(), 300)
-        }
+        if (name !== 'brain.json' || this.stopped) return
+        clearTimeout(this.changed)
+        this.changed = setTimeout(() => {
+          const current = this.discovery()
+          if (!current || (this.endpoint?.url === current.url && this.endpoint.token === current.token)) return
+          // A new DSH can be ready before the old connection has closed.
+          this.reconnect()
+        }, 300)
       })
+      this.watcher.on('error', error => console.warn(`cannot watch ${dir}: ${error.message}`))
     } catch (error) {
       console.warn(`cannot watch ${dir}: ${(error as Error).message}`)
     }
     this.connect()
   }
 
+  /** DSH tried to launch a second instance, or published a replacement endpoint. */
+  reconnect(): void {
+    if (this.stopped) return
+    this.resetSocket()
+    this.attempt = 0
+    this.connect()
+  }
+
   stop(): void {
     this.stopped = true
     clearTimeout(this.retry)
-    clearInterval(this.heartbeat)
+    clearTimeout(this.changed)
     this.watcher?.close()
-    this.socket?.close()
+    this.resetSocket()
     try {
       const file = join(expand(this.options.home), 'body.json')
       if ((JSON.parse(readFileSync(file, 'utf8')) as { pid?: number }).pid === process.pid) rmSync(file, { force: true })
     } catch {
       // already gone
     }
+  }
+
+  /** A disconnected body cannot report over the socket. Only persist known
+   * issue codes, never the endpoint, token or text received from a server. */
+  private status(status: LinkStatus, issue?: LinkIssue, detail?: string): void {
+    if (status !== 'connecting') this.issue = issue
+    const file = join(expand(this.options.home), 'body.json')
+    try {
+      const record = { pid: process.pid, startedAt: this.startedAt, status, issue: this.issue }
+      writeFileSync(`${file}.tmp`, `${JSON.stringify(record)}\n`, { mode: 0o600 })
+      renameSync(`${file}.tmp`, file)
+    } catch (error) {
+      console.warn(`cannot update body.json: ${(error as Error).message}`)
+    }
+    this.options.onStatus(status, detail)
+  }
+
+  private resetSocket(): void {
+    clearTimeout(this.handshake)
+    clearInterval(this.heartbeat)
+    this.pendingAudio.clear()
+    const old = this.socket
+    this.socket = undefined
+    this.endpoint = undefined
+    old?.close()
   }
 
   send(message: BodyMessage): boolean {
@@ -113,32 +157,45 @@ export class BrainLink {
   }
 
   private connect(): void {
-    if (this.stopped) return
-    // The env endpoint first; after it fails once, the discovery file (it follows DSH restarts).
-    const endpoint = (this.attempt === 0 ? this.fromEnv : undefined) ?? this.discovery() ?? this.fromEnv
+    if (this.stopped || this.socket !== undefined) return
+    clearTimeout(this.retry)
+    // Resetting the backoff after welcome must never revive an old port.
+    const endpoint = (this.first ? this.fromEnv : undefined) ?? this.discovery() ?? this.fromEnv
+    this.first = false
     if (endpoint === undefined) {
-      this.options.onStatus('waiting', '找不到 dsh（没有 brain.json）')
+      this.status('waiting', 'discovery', '找不到 dsh（没有 brain.json）')
       this.scheduleRetry()
       return
     }
-    this.options.onStatus('connecting')
+    this.status('connecting')
     let socket: WebSocket
     try {
       socket = new WebSocket(endpoint.url)
-    } catch (error) {
-      this.options.onStatus('waiting', (error as Error).message)
+    } catch {
+      this.status('waiting', 'unreachable', '无法连接 dsh')
       this.scheduleRetry()
       return
     }
     this.socket = socket
+    this.endpoint = endpoint
     socket.binaryType = 'arraybuffer'
     let welcomed = false
+    const fail = (issue: LinkIssue, detail: string) => {
+      if (this.socket !== socket) return
+      this.resetSocket()
+      this.status(issue === 'token' || issue === 'version' ? 'rejected' : 'waiting', issue, detail)
+      this.scheduleRetry()
+    }
+    // Bound both the HTTP upgrade and the wait between hello and welcome.
+    this.handshake = setTimeout(() => fail('timeout', '连接 dsh 超时'), 8_000)
     socket.addEventListener('open', () => {
+      if (this.socket !== socket) return
       this.lastHeard = Date.now()
       const hello: Hello = { t: 'hello', v: PROTOCOL_VERSION, token: endpoint.token, ...this.options.hello() }
       socket.send(JSON.stringify(hello))
     })
     socket.addEventListener('message', event => {
+      if (this.socket !== socket) return
       this.lastHeard = Date.now()
       if (event.data instanceof ArrayBuffer) {
         const frame = decodeAudioFrame(new Uint8Array(event.data))
@@ -151,13 +208,16 @@ export class BrainLink {
       const message = parseMessage<BrainMessage>(event.data)
       if (message === undefined) return
       if (message.t === 'welcome') {
+        clearTimeout(this.handshake)
         welcomed = true
         this.attempt = 0
-        this.startHeartbeat(socket)
-        this.options.onStatus('connected')
+        this.startHeartbeat(socket, () => fail('timeout', 'dsh 长时间没有回应'))
+        this.status('connected')
       } else if (message.t === 'reject') {
-        this.options.onStatus('rejected', message.message)
+        fail(message.reason === 'version' ? 'version' : 'token', message.message)
+        return
       }
+      if (!welcomed) return
       if (message.t === 'pong') return
       const stream = (message as { stream?: unknown }).stream
       if (typeof stream === 'number') {
@@ -168,23 +228,16 @@ export class BrainLink {
         this.options.onMessage(message)
       }
     })
-    socket.addEventListener('close', () => {
-      clearInterval(this.heartbeat)
-      if (this.socket === socket) this.socket = undefined
-      if (this.stopped) return
-      if (welcomed) this.options.onStatus('waiting', '和 dsh 断开了')
-      this.scheduleRetry()
-    })
-    socket.addEventListener('error', () => {
-      // 'close' follows and schedules the retry.
-    })
+    const disconnected = () => welcomed ? fail('disconnected', '和 dsh 断开了') : fail('unreachable', '无法连接 dsh')
+    socket.addEventListener('close', disconnected)
+    socket.addEventListener('error', disconnected)
   }
 
-  private startHeartbeat(socket: WebSocket): void {
+  private startHeartbeat(socket: WebSocket, timeout: () => void): void {
     clearInterval(this.heartbeat)
     this.heartbeat = setInterval(() => {
       if (Date.now() - this.lastHeard > 45_000) {
-        socket.close()
+        timeout()
         return
       }
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ t: 'ping', at: Date.now() }))

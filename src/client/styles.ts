@@ -357,6 +357,9 @@ ${DARK} .her-wechat-word{color:${WECHAT.darkText}}
 .her-place-tile.on{border-color:${INK};background:${tint(INK, 8)}}
 .her-place-tile.disabled{opacity:.5;cursor:default}
 .her-place-tile span{font-weight:600;font-size:12.5px;white-space:nowrap}
+.her-place-label{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:0 6px;max-width:100%}
+.her-place-label small{font-size:11px;font-weight:500}
+.her-place-label .her-dot{margin-right:4px}
 .her-place-tile .her-place-pic{width:48px;height:34px}
 .her-place-tile.on .her-place-pic{opacity:1}
 .her-places p{margin:10px 2px 0}

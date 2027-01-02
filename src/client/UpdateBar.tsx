@@ -86,8 +86,9 @@ const FAILURES: Record<string, string> = {
 export function UpdateBar({ state, apply }: { state: StateView; apply: Apply }) {
   const [plugin, setPlugin] = useState<Plugin>({ kind: 'idle' })
   const install = state.body.install
-  const web = !desktopHere(state.body) && (state.body.web.connected || !desktopOffered(state.body))
-  const bodyVersion = web ? '网页里' : install.dev ? `${state.body.info?.version ?? ''} 开发版`.trim() : state.body.info?.version ?? install.installed ?? '未安装'
+  const web = !desktopHere(state.body) && !desktopOffered(state.body)
+  const bodyVersion = web ? '网页里' : install.dev ? `${state.body.info?.version ?? ''} 开发版`.trim()
+    : state.body.info?.version ?? (install.installed ? `${install.installed}（已安装，未连接）` : '未安装')
   const bodyBusy = install.state === 'checking' || install.state === 'downloading' || install.state === 'installing'
 
   // A quiet look when the page opens (a recent answer is fine); the button asks again.

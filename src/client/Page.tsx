@@ -20,6 +20,7 @@ import { Showcase, SheetCard } from './Showcase.tsx'
 import { VoicePlugins, VoiceServices } from './VoiceServices.tsx'
 import { CharacterStrip, onChanging, switchCharacter, type Changing } from './Characters.tsx'
 import { PlacesRow } from './Places.tsx'
+import { desktopStatus, wallpaperStatus } from './desktop-status.ts'
 import { AllSettings, type Tile } from './Overview.tsx'
 import { DesignMap } from './DesignMap.tsx'
 import { FollowAlong } from './FollowAlong.tsx'
@@ -269,12 +270,13 @@ function Manage({ state, apply, onWizard }: { state: StateView; apply: Apply; on
   const speaking = state.voice.speaking.status
   const pack = body.packs.find(p => p.packId === body.activePack)
   const tucked = tuckedAway(state)
+  const desktop = desktopOffered(body) ? desktopStatus(body) : undefined
 
   /** A dot in the list where something wants attention. */
   const dots: Partial<Record<Section, Tone>> = {
     ...(state.model === null || state.problem !== undefined ? { model: 'bad' as const } : {}),
     ...(speaking === 'no-key' || speaking === 'no-quota' || speaking === 'failed' ? { voice: 'bad' as const } : {}),
-    ...(!here && !state.off && !tucked ? { about: 'warn' as const } : {}),
+    ...(desktop?.tone === 'bad' ? { about: 'bad' as const } : !here && !state.off && !tucked ? { about: 'warn' as const } : {}),
     ...(here && pack === undefined ? { look: 'warn' as const } : {}),
     ...(state.voice.status === 'failed' ? { speak: 'warn' as const } : {}),
   }
@@ -424,7 +426,7 @@ function Manage({ state, apply, onWizard }: { state: StateView; apply: Apply; on
           {section === 'about' && (
             <>
               <Card title="版本和更新"><UpdateBar state={state} apply={apply} /></Card>
-              <Card title="桌面程序" badge={<><Dot tone={here ? 'ok' : body.running ? 'warn' : 'off'} />{desktopHere(body) ? '已连上' : body.web.connected ? '她在网页里' : body.running ? '正在连' : '没连上'}</>}>
+              <Card title="桌面程序" badge={<><Dot tone={desktop?.tone ?? (body.web.connected ? 'ok' : 'off')} />{desktop?.label ?? (body.web.connected ? '她在网页里' : '没连上')}</>}>
                 <BodyStatus state={state} apply={apply} />
                 <p className="her-faint">她出现在哪儿（壁纸、桌面、dsh 对话背景、对话框上的头像、菜单栏图标），在「总览」那张图下面的开关里选。</p>
               </Card>
@@ -470,11 +472,14 @@ const tuckedAway = (state: StateView) => !desktopHere(state.body) && !state.body
 function Hero({ state, apply }: { state: StateView; apply: Apply }) {
   const body = state.body
   const avatar = body.web.avatar
+  const wallpaper = desktopOffered(body) && state.places.wallpaper && (body.running || body.canStart) ? wallpaperStatus(body) : undefined
   const where: { tone: Tone; text: string } = state.off
     ? { tone: 'off', text: '关着：不显示、不听、不说话' }
+    : wallpaper && wallpaper.tone !== 'ok' ? { tone: wallpaper.tone, text: `壁纸 · ${wallpaper.label}` }
     : desktopHere(body) ? { tone: 'ok', text: `在桌面上 · ${body.mode === undefined ? '' : MODE_TEXT[body.mode]?.title ?? body.mode}` }
+    : desktopOffered(body) && body.connectionIssue ? { tone: 'bad', text: `桌面程序 · ${desktopStatus(body).label}` }
     : body.web.connected ? { tone: 'ok', text: `在 dsh 网页里 · ${body.web.place === 'pet' ? '桌宠' : '背景'}` }
-    : body.running ? { tone: 'warn', text: '桌面程序正在连…' }
+    : desktopOffered(body) && body.running ? { tone: 'warn', text: '桌面程序正在连…' }
     : tuckedAway(state) ? { tone: 'off', text: '在这个网页里收起来了' }
     : { tone: 'warn', text: '身体没连上' }
   const c = state.character
@@ -561,7 +566,7 @@ function Home({ state, apply, go, designs }: { state: StateView; apply: Apply; g
     ] },
     { title: '系统', tiles: [
       { icon: 'model', label: '模型', value: state.model === null ? '没有可用的' : state.model.model, to: 'model' },
-      { icon: 'body', label: '桌面程序', value: desktopHere(body) ? '已连上' : body.running ? '正在连' : desktopOffered(body) ? '没在运行' : '这台设备上没有', to: 'about' },
+      { icon: 'body', label: '桌面程序', value: desktopOffered(body) ? desktopStatus(body).label : '这台设备上没有', to: 'about' },
       { icon: 'about', label: '关于', value: `dsh-her ${state.version}`, to: 'about' },
     ] },
   ]

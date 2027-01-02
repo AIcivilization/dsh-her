@@ -6,6 +6,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { desktopOffered, herApi, remotePage, type StateView } from './api.ts'
+import { desktopStatus, wallpaperStatus, type DesktopStatus } from './desktop-status.ts'
 import type { Apply } from './parts.tsx'
 
 const frame = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
@@ -30,7 +31,30 @@ type PlaceKey = 'wallpaper' | 'overlay' | 'web' | 'avatar' | 'tray'
 
 export function chatBackgroundOn(state: StateView): boolean {
   const web = state.body.web
-  return web.place === 'background' && web.scope === 'chat' && state.places.web && (remotePage || state.places.webAlways || !state.body.running)
+  return web.place === 'background' && web.scope === 'chat' && state.places.web && (remotePage || state.places.webAlways || !state.body.running || !!state.body.connectionIssue)
+}
+
+/** Same recovery action here and in 关于. A retry keeps the saved selection. */
+export function DesktopNotice({ status, apply }: { status: DesktopStatus; apply: Apply }) {
+  const [pending, setPending] = useState(false)
+  const { action, detail, tone } = status
+  if (!detail) return null
+  const recover = async () => {
+    setPending(true)
+    try {
+      await apply(action === 'retry' ? herApi.places({ wallpaper: true }) : action === 'restart' ? herApi.restartBody() : herApi.startBody())
+    } finally {
+      setPending(false)
+    }
+  }
+  return (
+    <p className={tone === 'bad' ? 'her-danger' : 'her-muted'} role="status">
+      <span className={`her-dot ${tone}`} />{detail}
+      {action && <button type="button" className="her-btn small" disabled={pending} onClick={() => void recover()}>
+        {pending ? '处理中…' : action === 'retry' ? '重试壁纸' : action === 'restart' ? '重启桌面程序' : '启动桌面程序'}
+      </button>}
+    </p>
+  )
 }
 
 /**
@@ -55,7 +79,8 @@ export function PlacesRow({ state, apply }: { state: StateView; apply: Apply }) 
     { key: 'avatar', label: 'dsh对话框上', on: p.avatar, disabled: false, change: on => ({ avatar: on }) },
     { key: 'tray', label: state.platform === 'win32' ? '托盘图标' : '菜单栏图标', on: offered && p.tray, disabled: !offered, change: on => ({ tray: on }) },
   ]
-  const waiting = offered && !body.connected
+  const wallpaper = !state.off && offered && p.wallpaper ? wallpaperStatus(body) : undefined
+  const notice = wallpaper ?? (!state.off && offered && !body.connected ? desktopStatus(body) : undefined)
   // Her size: seen on the slider at once, sent once the hand stops (a new size means a new window on the desktop).
   const [scale, setScale] = useState(p.petScale)
   const timer = useRef<ReturnType<typeof setTimeout>>()
@@ -74,19 +99,17 @@ export function PlacesRow({ state, apply }: { state: StateView; apply: Apply }) 
         {tiles.map(t => (
           <label key={t.key} className={`her-place-tile${t.on ? ' on' : ''}${t.disabled ? ' disabled' : ''}`} title={t.disabled ? '这台设备上没有桌面程序' : undefined}>
             <Picture name={t.key} />
-            <span>{t.label}</span>
+            <span className="her-place-label">
+              {t.label}
+              {t.key === 'wallpaper' && wallpaper && <small role="status"><span className={`her-dot ${wallpaper.tone}`} />{wallpaper.label}</small>}
+            </span>
             <input type="checkbox" aria-label={t.label} checked={t.on} disabled={t.disabled || state.off} onChange={e => set(t.change(e.target.checked))} />
           </label>
         ))}
       </div>
-      {!state.off && offered && p.wallpaper && body.wallpaperFailed && (
-        <p className="her-warn" role="status">
-          Windows 没能把壁纸放到桌面图标后面。
-          <button className="her-btn link" type="button" onClick={() => set({ wallpaper: true })}>重试</button>
-        </p>
-      )}
-      {(webOn || (offered && p.wallpaper)) && !body.web.canBackground
-        ? <p className="her-warn">还没有壁纸场景。请在「设计图 → 壁纸 → 平时」添加图片或视频。</p>
+      {notice && <DesktopNotice status={notice} apply={apply} />}
+      {webOn && !body.web.canBackground && !wallpaper
+        ? <p className="her-warn">还没有对话背景。请在「设计图 → 壁纸 → 平时」添加图片或视频。</p>
         : <p className="her-muted">{offered && '「壁纸里」把场景铺在桌面图标后面。'}「在 dsh 中」只设置对话背景，「dsh对话框上」只控制小头像。</p>}
       {webOn && body.web.canBackground && <details className="her-more"><summary>调整对话背景的遮罩和朦胧</summary><VeilSliders state={state} apply={apply} /></details>}
       <div className="her-setrow her-places-size">
@@ -98,7 +121,6 @@ export function PlacesRow({ state, apply }: { state: StateView; apply: Apply }) 
       </div>
       {state.off && <p className="her-faint">她关着：右上角打开后，这几个开关才起作用。</p>}
       {!state.off && !offered && <p className="her-faint">这台设备上没有桌面程序：壁纸里、桌面上、菜单栏图标用不了。</p>}
-      {!state.off && waiting && <p className="her-faint">桌面程序还没连上：壁纸里、桌面上、菜单栏图标在它连上后生效。</p>}
       {!state.off && offered && !p.wallpaper && !p.overlay && <p className="her-warn">桌面上两处都关了：桌面上看不到她，但她还在听、还会出声，快捷键也能叫出对话小条。</p>}
     </section>
   )
