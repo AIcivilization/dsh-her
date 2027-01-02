@@ -362,6 +362,13 @@ test('design.json: what must be there is asked for, what is wrong is said', () =
   assert.equal(freeName('发呆', n => n === '发呆', '樱花糖'), '发呆（樱花糖）')
 })
 
+test('design.json retains a plugin voice even when its full id is longer than 80 characters', () => {
+  const voice = { id: `ext:voice-engine:mimo:clone-${'a'.repeat(64)}`, speed: 1.1 }
+  const parsed = parseDesignManifest({ ...manifest, character: { ...manifest.character, voice } })
+  assert.deepEqual(parsed.problems, [])
+  assert.deepEqual(parsed.manifest?.character?.voice, voice)
+})
+
 test('a zip is sorted into its parts; what is not part of a design pack is left out and said', () => {
   const { plan, problems } = planDesign(readZip(pack()))
   assert.deepEqual(problems, [])

@@ -9,6 +9,7 @@ import type { ZipEntry } from './zip.ts'
 import { MAX_PROMPT_CHARS, readmePrompts } from './design-prompts.ts'
 import { readCommunity, sourceLink, type Community } from './design-credits.ts'
 import { PIXEL_STYLES, wrapPixelCode, type PixelStyle } from './pixel.ts'
+import { validExtVoiceId } from './voices.ts'
 
 export const DESIGN_FORMAT = 'dsh-her-design@1'
 export const DESIGN_ROWS = ['avatar', 'desktop', 'pet', 'intro', 'sheet'] as const
@@ -109,7 +110,7 @@ export function parseDesignManifest(raw: unknown): { manifest?: DesignManifest; 
       if (c.pronoun === '他' || c.pronoun === '她' || c.pronoun === 'TA') character.pronoun = c.pronoun
       const voice = c.voice as { id?: unknown; speed?: unknown } | undefined
       if (voice !== undefined) {
-        if (typeof voice.id === 'string' && /^[\w:.\-一-鿿]{1,80}$/.test(voice.id)) {
+        if (typeof voice.id === 'string' && (voice.id.startsWith('ext:') ? validExtVoiceId(voice.id) : /^[\w:.\-一-鿿]{1,80}$/.test(voice.id))) {
           character.voice = { id: voice.id, speed: typeof voice.speed === 'number' && Number.isFinite(voice.speed) ? Math.min(2, Math.max(0.5, voice.speed)) : 1 }
         } else problems.push('character.voice.id 不对')
       }

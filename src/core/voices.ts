@@ -55,6 +55,11 @@ export const VOICES: readonly VoiceOption[] = [
 
 export const DEFAULT_VOICE = 'zh-CN-XiaoxiaoNeural'
 
+/** Only the first two colons delimit fields. A plugin's own id can be e.g. "mimo:茉莉". */
+export function validExtVoiceId(id: string): boolean {
+  return /^ext:[\w-]{1,30}:[\w.:\-\u4e00-\u9fff]{0,200}$/.test(id)
+}
+
 export function voiceName(id: string): string {
   return VOICES.find(v => v.id === id)?.name ?? id
 }

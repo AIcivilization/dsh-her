@@ -3,10 +3,31 @@ import { existsSync, mkdtempSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { loadCharacter, saveCharacter, type Character } from '../src/core/character.ts'
+import { invalidCharacter, loadCharacter, saveCharacter, type Character } from '../src/core/character.ts'
 import { Characters } from '../src/dsh/characters.ts'
 
 const her = (name: string): Character => ({ name, persona: `你是${name}。爱笑。`, callYou: '你', pronoun: '他', voice: { id: 'zh-CN-XiaoxiaoNeural', speed: 1 }, onboarded: true })
+
+test('a character keeps the full voice-engine id and speed after switching voices and reloading', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'her-voice-'))
+  const defaults = her('小禾')
+  for (const id of ['ext:voice-engine:mimo:茉莉', 'ext:voice-engine:edge:zh-CN-XiaoxiaoNeural', 'ext:voice-engine:ming:灵小雅', 'ext:sv:', defaults.voice.id]) {
+    const voice = { id, speed: 1.2 }
+    const next = { ...loadCharacter(dir, defaults), voice }
+    assert.equal(invalidCharacter(next), undefined, id)
+    saveCharacter(dir, next)
+    assert.deepEqual(loadCharacter(dir, defaults).voice, voice)
+  }
+})
+
+test('voice ids allow 200 characters within a provider and still reject malformed input', () => {
+  const check = (id: string) => invalidCharacter({ ...her('小禾'), voice: { id, speed: 1 } })
+  const longest = `ext:voice-engine:clone:${'a'.repeat(194)}`
+  assert.equal(check(longest), undefined)
+  for (const id of [longest + 'x', 'ext:voice-engine', 'ext::mimo:茉莉', `ext:${'a'.repeat(31)}:x`, 'ext:bad id:x', 'ext:plugin:../x', 'ext:plugin:a\nb', 'mimo:茉莉']) {
+    assert.equal(check(id), '音色不对', id)
+  }
+})
 
 test('the first character is there before anything is saved; new ones are listed after her', () => {
   const home = mkdtempSync(join(tmpdir(), 'her-people-'))

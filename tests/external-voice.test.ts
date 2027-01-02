@@ -116,7 +116,7 @@ test('a plugin voice: listed with its state, hidden when asked, its name for "�
   let asked: unknown
   ext.register({
     id: 'voice-engine', name: '声音引擎', api: 1,
-    voices: [{ id: 'x1', name: '晓晓 · Edge' }],
+    voices: [{ id: 'x1', name: '晓晓 · Edge' }, { id: 'mimo:茉莉', name: '茉莉 · 小米 MiMo' }],
     status: () => ({ ready: true }),
     synthesize: async (_text, options) => {
       asked = options
@@ -128,9 +128,10 @@ test('a plugin voice: listed with its state, hidden when asked, its name for "�
   assert.deepEqual([engine!.name, engine!.api, engine!.voices[0]!.source, engine!.shown, engine!.status.ready], ['声音引擎', 1, 'Edge', true, true])
   assert.equal(broke!.status.reason, '没登录')
   assert.equal(ext.nameOf('ext:voice-engine:x1'), '晓晓（声音引擎）')
-  const spoken = await ext.synthesize('ext:voice-engine:x1', '你好', 1.1, 'happy')
+  assert.equal(ext.nameOf('ext:voice-engine:mimo:茉莉'), '茉莉（声音引擎）')
+  const spoken = await ext.synthesize('ext:voice-engine:mimo:茉莉', '你好', 1.1, 'happy')
   assert.equal(spoken.durationMs, 900)
-  assert.deepEqual(asked, { voice: 'x1', speed: 1.1, emotion: 'happy' })
+  assert.deepEqual(asked, { voice: 'mimo:茉莉', speed: 1.1, emotion: 'happy' })
   await assert.rejects(ext.synthesize('ext:broke:y', '你好', 1), /没登录/)
   ext.save({ providers: [], hidden: ['voice-engine'] })
   assert.equal(ext.pluginVoices()[0]!.shown, false)

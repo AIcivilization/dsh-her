@@ -503,6 +503,8 @@ export function VoicePicker({ state, apply, onSaved, saveLabel = '用这个声�
   const [speed, setSpeed] = useState(inUse.speed)
   const [error, setError] = useState<string>()
   const [playing, setPlaying] = useState<string>()
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string>()
   // One service at a time (tabs), starting on the one she uses.
   /** 本机 Ming cannot run where dsh runs (Windows for now): its tab is grey. */
   const mingOff = state.voice.ming.state === 'unsupported'
@@ -535,6 +537,8 @@ export function VoicePicker({ state, apply, onSaved, saveLabel = '用这个声�
   }
   const { status: speaking, error: speakingError } = state.voice.speaking
   const listen = async (which: string) => {
+    if (saving) return
+    setSaveError(undefined)
     setTrying(which)
     setPlaying(which)
     setError(undefined)
@@ -544,7 +548,13 @@ export function VoicePicker({ state, apply, onSaved, saveLabel = '用这个声�
     else setError(result.message)
   }
   const save = async () => {
-    if (await apply(herApi.saveCharacter({ voice: trying, speed }))) onSaved?.()
+    setSaving(true)
+    setSaveError(undefined)
+    const result = await herApi.saveCharacter({ voice: trying, speed })
+    setSaving(false)
+    // Keep failures beside the confirmation button, even after the next state poll.
+    if (!result.ok) return setSaveError(result.message)
+    if (await apply(Promise.resolve(result))) onSaved?.()
   }
   const changed = trying !== inUse.id || speed !== inUse.speed
   return (
@@ -604,14 +614,17 @@ export function VoicePicker({ state, apply, onSaved, saveLabel = '用这个声�
       )}
       <div className="her-row">
         <span className="her-muted">语速 {speed.toFixed(1)}</span>
-        <input type="range" min={0.7} max={1.4} step={0.1} value={speed} onChange={e => setSpeed(Number(e.target.value))} />
-        <button className="her-btn" disabled={speaking === 'off'} onClick={() => void listen(trying)}>用这个语速试听</button>
+        <input type="range" min={0.7} max={1.4} step={0.1} disabled={saving} value={speed} onChange={e => { setSaveError(undefined); setSpeed(Number(e.target.value)) }} />
+        <button className="her-btn" disabled={saving || speaking === 'off'} onClick={() => void listen(trying)}>用这个语速试听</button>
       </div>
       {changed && (
         <div className="her-pending">
-          <span>你在试「{labelOf(trying)}」{speed !== inUse.speed ? `，语速 ${speed.toFixed(1)}` : ''}，还没换上。{paidOf(trying) ? '这个音色收费：换上以后她每说一句都会计费。' : ''}</span>
-          <button className="her-btn primary" onClick={() => void save()}>{onSaved === undefined ? `换成「${labelOf(trying)}」` : saveLabel}</button>
-          <button className="her-btn" onClick={() => { setTrying(inUse.id); setSpeed(inUse.speed) }}>不换了</button>
+          <span>
+            你在试「{labelOf(trying)}」{speed !== inUse.speed ? `，语速 ${speed.toFixed(1)}` : ''}，还没换上。{paidOf(trying) ? '这个音色收费：换上以后她每说一句都会计费。' : ''}
+            {saveError !== undefined && <strong className="her-error" role="alert" style={{ display: 'block' }}>声音没保存成功：{saveError}</strong>}
+          </span>
+          <button className="her-btn primary" disabled={saving} onClick={() => void save()}>{saving ? '正在保存…' : onSaved === undefined ? `换成「${labelOf(trying)}」` : saveLabel}</button>
+          <button className="her-btn" disabled={saving} onClick={() => { setSaveError(undefined); setTrying(inUse.id); setSpeed(inUse.speed) }}>不换了</button>
         </div>
       )}
       {!changed && onSaved !== undefined && <div className="her-row"><button className="her-btn primary" onClick={() => onSaved()}>{saveLabel}</button></div>}
